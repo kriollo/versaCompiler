@@ -118,6 +118,37 @@ describe('vendor - salida de producción sin node_modules', () => {
         ).toBe(true);
     });
 
+    it('no corrompe el literal cuando oxc entrega el mismo import en staticImports y en staticExports', async () => {
+        // `import { default as x }` aparece en ambas listas de oxc-parser (así le pasa a
+        // apexcharts/core en apexcharts.esm.js): reemplazar dos veces el mismo rango dejaba
+        // la cola del path nuevo pegada (`…core.esm.js"pexcharts/dist/core.esm.js"`).
+        mkdirSync(path.join(dir, 'node_modules', 'core'), { recursive: true });
+        mkdirSync(path.join(dir, 'node_modules', 'lib'), { recursive: true });
+        writeFileSync(
+            path.join(dir, 'node_modules', 'core', 'index.js'),
+            'export const ref = 1;\nexport default ref;\n',
+        );
+        writeFileSync(
+            path.join(dir, 'node_modules', 'lib', 'index.js'),
+            "import * as core from 'core';\nimport coreDefault from 'core';\nimport { default as default2 } from 'core';\nexport { core, coreDefault, default2 };\n",
+        );
+
+        await copyVendorFile('/node_modules/lib/index.js', async spec =>
+            spec === 'core' ? '/node_modules/core/index.js' : null,
+        );
+
+        const out = readFileSync(
+            path.join(dir, 'dist', 'vendor', 'lib', 'index.js'),
+            'utf8',
+        );
+        expect(out).toBe(
+            'import * as core from "/dist/vendor/core/index.js";\n'
+                + 'import coreDefault from "/dist/vendor/core/index.js";\n'
+                + 'import { default as default2 } from "/dist/vendor/core/index.js";\n'
+                + 'export { core, coreDefault, default2 };\n',
+        );
+    });
+
     it('usa / en la URL aunque outDir venga con barras de Windows', () => {
         process.env.PATH_DIST = '.\\public\\js';
         expect(toVendorUrl('/node_modules/vue/x.js')).toBe(

@@ -102,7 +102,15 @@ export async function copyVendorFile(
 
     type Request = { value: string; start: number; end: number };
     const requests: Request[] = [];
+    const seen = new Set<string>();
     const addLiteral = (start: number, end: number) => {
+        // oxc-parser entrega `import { default as x } from '…'` en staticImports y también en
+        // staticExports: sin deduplicar por posición, el mismo literal se reemplaza dos veces y la
+        // segunda reescritura (con los offsets originales, ya desplazados) deja la cola del path
+        // nuevo pegada (`…core.esm.js"pexcharts/dist/core.esm.js"` en apexcharts). Como en transforms.
+        const key = `${start}:${end}`;
+        if (seen.has(key)) return;
+        seen.add(key);
         const m = /^(['"])(.*)\1$/.exec(code.slice(start, end));
         if (m) requests.push({ value: m[2]!, start, end });
     };

@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.0.5] - 2026-12-06
+
+### 🐛 Correcciones
+
+- **La salida `--prod` corrompía imports de paquetes como apexcharts** (`SyntaxError: Unexpected identifier 'pexcharts'` en el navegador). oxc-parser entrega `import { default as x } from 'paquete'` tanto en `staticImports` como en `staticExports`; al copiar el archivo a `vendor/` se reemplazaba dos veces el mismo rango y la segunda reescritura (con los offsets originales, ya desplazados) dejaba la cola del path nuevo pegada (`…core.esm.js"pexcharts/dist/core.esm.js"`). Ahora los literales se deduplican por posición antes de reemplazar, como ya hacía `transforms.ts`.
+
 ## [3.0.4] - 2026-11-19
 
 ### 📦 Dependencias
