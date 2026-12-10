@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
     copyVendorFile,
+    devModuleUrl,
     isVendorEnabled,
     resetVendorCache,
     toVendorUrl,
@@ -153,6 +154,157 @@ describe('vendor - salida de producción sin node_modules', () => {
         process.env.PATH_DIST = '.\\public\\js';
         expect(toVendorUrl('/node_modules/vue/x.js')).toBe(
             '/public/js/vendor/vue/x.js',
+        );
+    });
+});
+
+describe('vendor - .mjs en producción', () => {
+    const originalCwd = process.cwd();
+    const keys = ['isPROD', 'VENDOR', 'PATH_DIST'] as const;
+    const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+    let dir: string;
+
+    beforeEach(() => {
+        dir = mkdtempSync(path.join(tmpdir(), 'versa-vendor-mjs-'));
+        process.chdir(dir);
+        resetVendorCache();
+        process.env.isPROD = 'true';
+        delete process.env.VENDOR;
+        process.env.PATH_DIST = './public';
+    });
+
+    afterEach(() => {
+        process.chdir(originalCwd);
+        rmSync(dir, { recursive: true, force: true });
+        for (const k of keys) {
+            if (saved[k] === undefined) delete process.env[k];
+            else process.env[k] = saved[k];
+        }
+    });
+
+    it('copia los .mjs como .mjs.js y reescribe sus imports relativos a ese nombre', async () => {
+        const pkg = path.join(dir, 'node_modules', 'xlsx');
+        mkdirSync(path.join(pkg, 'dist'), { recursive: true });
+        writeFileSync(path.join(pkg, 'xlsx.mjs'), "import { cp } from './dist/cpexcel.full.mjs';\nexport const read = cp;\n");
+        writeFileSync(path.join(pkg, 'dist', 'cpexcel.full.mjs'), 'export const cp = 1;\n');
+
+        expect(toVendorUrl('/node_modules/xlsx/xlsx.mjs')).toBe('/public/vendor/xlsx/xlsx.mjs.js');
+        await copyVendorFile('/node_modules/xlsx/xlsx.mjs');
+
+        const out = path.join(dir, 'public', 'vendor', 'xlsx');
+        expect(readFileSync(path.join(out, 'xlsx.mjs.js'), 'utf-8')).toContain('"./dist/cpexcel.full.mjs.js"');
+        expect(existsSync(path.join(out, 'dist', 'cpexcel.full.mjs.js'))).toBe(true);
+        expect(existsSync(path.join(out, 'xlsx.mjs'))).toBe(false);
+    });
+});
+
+describe('vendor - desarrollo: solo a vendor lo que importa paquetes por nombre', () => {
+    const originalCwd = process.cwd();
+    const keys = ['isPROD', 'VENDOR', 'PATH_DIST'] as const;
+    const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+    let dir: string;
+    const archivo = (rel: string, code: string) => {
+        mkdirSync(path.dirname(path.join(dir, 'node_modules', rel)), { recursive: true });
+        writeFileSync(path.join(dir, 'node_modules', rel), code);
+    };
+    const leer = (rel: string) => readFileSync(path.join(dir, 'public', 'vendor-dev', rel), 'utf-8');
+    // Como apexcharts 7+: apexcharts.esm.js importa "apexcharts/core" por nombre; full.esm.js importa "apexcharts"
+    const resolver = async (s: string) =>
+        ({
+            'apexcharts/core': '/node_modules/apexcharts/dist/core.esm.js',
+            apexcharts: '/node_modules/apexcharts/dist/apexcharts.esm.js',
+            vue: '/node_modules/vue/dist/vue.esm-browser.js',
+        })[s] ?? null;
+
+    beforeEach(() => {
+        dir = mkdtempSync(path.join(tmpdir(), 'versa-vendor-dev-'));
+        process.chdir(dir);
+        resetVendorCache();
+        process.env.isPROD = 'false';
+        delete process.env.VENDOR;
+        process.env.PATH_DIST = './public';
+        archivo('apexcharts/dist/core.esm.js', "import './chunks/x.js';\nexport default 1;\n");
+        archivo('apexcharts/dist/chunks/x.js', 'export const x = 1;\n');
+        archivo(
+            'apexcharts/dist/apexcharts.esm.js',
+            'import * as _core from "apexcharts/core";\nexport { default as default2 } from "apexcharts/core";\n' +
+                "import { y } from './chunks/y.js';\nconst m = () => import('apexcharts/core');\n",
+        );
+        archivo('apexcharts/dist/chunks/y.js', 'export const y = 2;\n');
+        archivo('apexcharts/dist/full.esm.js', 'import ApexCharts from "apexcharts";\nexport default ApexCharts;\n');
+        archivo('vue/dist/vue.esm-browser.js', 'export const ref = 1;\n');
+        archivo('vue-router/dist/vue-router.esm-browser.js', 'import { ref } from "vue";\nexport { ref };\n');
+    });
+
+    afterEach(() => {
+        process.chdir(originalCwd);
+        rmSync(dir, { recursive: true, force: true });
+        for (const k of keys) {
+            if (saved[k] === undefined) delete process.env[k];
+            else process.env[k] = saved[k];
+        }
+    });
+
+    it('un paquete sin imports por nombre (Vue) sigue en /node_modules y no se copia', async () => {
+        expect(await devModuleUrl('/node_modules/vue/dist/vue.esm-browser.js', resolver)).toBe(
+            '/node_modules/vue/dist/vue.esm-browser.js',
+        );
+        expect(await devModuleUrl('/node_modules/apexcharts/dist/core.esm.js', resolver)).toBe(
+            '/node_modules/apexcharts/dist/core.esm.js',
+        );
+        expect(existsSync(path.join(dir, 'public', 'vendor-dev'))).toBe(false);
+    });
+
+    it('copia a vendor el que importa por nombre, con cada import a la URL única del archivo', async () => {
+        expect(await devModuleUrl('/node_modules/apexcharts/dist/apexcharts.esm.js', resolver)).toBe(
+            '/public/vendor-dev/apexcharts/dist/apexcharts.esm.js',
+        );
+        const out = leer('apexcharts/dist/apexcharts.esm.js');
+        expect(out).not.toMatch(/["']apexcharts\/core["']/);
+        // core.esm.js no importa nada por nombre: se referencia en /node_modules, no se copia
+        expect(out.match(/"\/node_modules\/apexcharts\/dist\/core\.esm\.js"/g)).toHaveLength(3);
+        // un relativo sin imports por nombre pasa a su ruta absoluta en /node_modules (misma URL que el resto)
+        expect(out).toContain('"/node_modules/apexcharts/dist/chunks/y.js"');
+        expect(existsSync(path.join(dir, 'public', 'vendor-dev', 'apexcharts', 'dist', 'core.esm.js'))).toBe(false);
+        // nunca toca vendor/ (puede estar versionado) y vendor-dev/ se ignora en git
+        expect(existsSync(path.join(dir, 'public', 'vendor'))).toBe(false);
+        expect(readFileSync(path.join(dir, 'public', 'vendor-dev', '.gitignore'), 'utf-8')).toContain('*');
+    });
+
+    it('si lo importado también necesita vendor, apunta a su copia (full → apexcharts → core)', async () => {
+        expect(await devModuleUrl('/node_modules/apexcharts/dist/full.esm.js', resolver)).toBe(
+            '/public/vendor-dev/apexcharts/dist/full.esm.js',
+        );
+        expect(leer('apexcharts/dist/full.esm.js')).toContain('"/public/vendor-dev/apexcharts/dist/apexcharts.esm.js"');
+        expect(leer('apexcharts/dist/apexcharts.esm.js')).toContain('"/node_modules/apexcharts/dist/core.esm.js"');
+    });
+
+    it('vue-router importa "vue": va a vendor apuntando al mismo Vue de /node_modules (una sola instancia)', async () => {
+        expect(await devModuleUrl('/node_modules/vue-router/dist/vue-router.esm-browser.js', resolver)).toBe(
+            '/public/vendor-dev/vue-router/dist/vue-router.esm-browser.js',
+        );
+        expect(leer('vue-router/dist/vue-router.esm-browser.js')).toContain('from "/node_modules/vue/dist/vue.esm-browser.js"');
+    });
+
+    it('imports circulares no se cuelgan', async () => {
+        archivo('ciclo/a.js', 'import "ciclo/b";\nexport const a = 1;\n');
+        archivo('ciclo/b.js', 'import "ciclo/a";\nexport const b = 1;\n');
+        const r = async (s: string) => ({ 'ciclo/a': '/node_modules/ciclo/a.js', 'ciclo/b': '/node_modules/ciclo/b.js' })[s] ?? null;
+        expect(await devModuleUrl('/node_modules/ciclo/a.js', r)).toBe('/public/vendor-dev/ciclo/a.js');
+        expect(leer('ciclo/a.js')).toContain('"/public/vendor-dev/ciclo/b.js"');
+        expect(leer('ciclo/b.js')).toContain('"/public/vendor-dev/ciclo/a.js"');
+    });
+
+    it('un .mjs va a vendor-dev como .mjs.js (Apache y el router de PHP no sirven .mjs)', async () => {
+        archivo('xlsx/xlsx.mjs', "export const read = 1;\n");
+        expect(await devModuleUrl('/node_modules/xlsx/xlsx.mjs', resolver)).toBe('/public/vendor-dev/xlsx/xlsx.mjs.js');
+        expect(leer('xlsx/xlsx.mjs.js')).toContain('export const read');
+    });
+
+    it('con vendor: false no toca nada', async () => {
+        process.env.VENDOR = 'false';
+        expect(await devModuleUrl('/node_modules/apexcharts/dist/apexcharts.esm.js', resolver)).toBe(
+            '/node_modules/apexcharts/dist/apexcharts.esm.js',
         );
     });
 });

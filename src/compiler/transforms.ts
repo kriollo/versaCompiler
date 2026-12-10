@@ -13,7 +13,7 @@ import {
     getOptimizedModulePath,
 } from './module-resolution-optimizer';
 import { parser } from './parser';
-import { copyVendorFile, isVendorEnabled, toVendorUrl } from './vendor';
+import { copyVendorFile, devModuleUrl, isVendorEnabled, toVendorUrl } from './vendor';
 
 // ✨ OPTIMIZACIÓN CRÍTICA: Cache de PATH_ALIAS parseado
 let cachedPathAlias: any = null;
@@ -376,15 +376,19 @@ function hasImportAttributes(code: string, specifierEnd: number): boolean {
     );
 }
 
-/** En --prod, `/node_modules/x` → `/<outDir>/vendor/x` (y copia el archivo). */
+/**
+ * En --prod, `/node_modules/x` → `/<outDir>/vendor/x` (y copia el archivo). En desarrollo solo van a vendor los
+ * archivos que importan paquetes por nombre (ver devModuleUrl): el resto sigue en /node_modules.
+ */
 async function vendorize(newPath: string): Promise<string> {
+    const pathAlias = getParsedPathAlias() ?? {};
+    const resolver = (specifier: string, importer: string) =>
+        resolveModuleRequest(specifier, importer, pathAlias);
+    if (env.isPROD !== 'true') return devModuleUrl(newPath, resolver);
     if (!isVendorEnabled()) return newPath;
     const vendorUrl = toVendorUrl(newPath);
     if (!vendorUrl) return newPath;
-    const pathAlias = getParsedPathAlias() ?? {};
-    await copyVendorFile(newPath, (specifier, importer) =>
-        resolveModuleRequest(specifier, importer, pathAlias),
-    );
+    await copyVendorFile(newPath, resolver);
     return vendorUrl;
 }
 

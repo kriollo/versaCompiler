@@ -5,6 +5,16 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.0.7] - 2026-12-10
+
+### ✨ Mejoras
+
+- **Paquetes de `node_modules` sin importmap también en desarrollo.** Antes, en desarrollo los imports apuntaban a `/node_modules/...` y un paquete que a su vez importa otro por nombre (apexcharts → `apexcharts/core`, vue-router → `vue`) fallaba en el navegador sin un importmap. Ahora solo los módulos que importan paquetes por nombre (o son `.mjs`) se copian, con sus imports ya reescritos, a `<outDir>/vendor-dev/` (con su propio `.gitignore`); el resto sigue sirviéndose desde `/node_modules`, así cada archivo tiene una sola URL y no se duplican instancias (Vue). Respeta `vendor: false`.
+
+### 🐛 Correcciones
+
+- **Los archivos `.mjs` daban 404 en servidores PHP/Apache** que bloquean o no sirven esa extensión (p. ej. `xlsx/dist/cpexcel.full.mjs`). En `vendor/` y `vendor-dev/` se publican como `.mjs.js` y se reescriben los imports relativos que apuntan a ellos.
+
 ## [3.0.6] - 2026-12-09
 
 ### 🐛 Correcciones
