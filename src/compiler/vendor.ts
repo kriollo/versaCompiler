@@ -6,6 +6,7 @@ import { cwd, env } from 'node:process';
 import { parseSync } from 'oxc-parser';
 
 import { logger } from '../servicios/logger';
+import { resolveBareFrom } from '../utils/module-resolver';
 
 /**
  * Salida de producción autocontenida: en --prod los imports a
@@ -127,9 +128,11 @@ export async function copyVendorFile(
             continue;
         }
         if (/^(https?:|data:|\/)/.test(request.value)) continue;
-        const resolved = resolveBare
-            ? await resolveBare(request.value, source)
-            : null;
+        // Primero desde la raíz (misma URL que usa la app: una sola instancia de Vue); si no está ahí, como Node
+        // desde el paquete que lo importa (dependencias transitivas con pnpm)
+        const resolved =
+            (resolveBare ? await resolveBare(request.value, source) : null) ??
+            resolveBareFrom(request.value, source);
         const vendorUrl = resolved ? toVendorUrl(resolved) : null;
         if (!resolved || !vendorUrl) {
             logger.warn(
@@ -360,7 +363,9 @@ async function escribirDev(
         if (request.value.startsWith('./') || request.value.startsWith('../')) {
             target = `${NODE_MODULES_PREFIX}${path.posix.join(path.posix.dirname(rel), request.value)}`;
         } else if (esBare(request.value)) {
-            target = await resolveBare(request.value, source);
+            target =
+                (await resolveBare(request.value, source)) ??
+                resolveBareFrom(request.value, source);
             if (!target) {
                 logger.warn(
                     `⚠️ vendor: ${rel} importa "${request.value}" (import bare) y no se pudo resolver: el navegador no podrá cargarlo`,

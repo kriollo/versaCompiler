@@ -11,12 +11,14 @@
         Los imports compilados ya usan rutas absolutas (/node_modules/...),
         así que el importmap es un safety net.
     -->
+        <!-- pinia y vue-router importan paquetes por nombre: versacompiler los sirve desde /dist/vendor-dev/ en desarrollo.
+             La página debe usar esa misma URL que los módulos compilados, o habría dos instancias (pinia sin app.use). -->
         <script type="importmap">
             {
                 "imports": {
                     "vue": "/node_modules/vue/dist/vue.esm-browser.js",
-                    "pinia": "/node_modules/pinia/dist/pinia.esm-browser.js",
-                    "vue-router": "/node_modules/vue-router/dist/vue-router.esm-browser.js",
+                    "pinia": "/dist/vendor-dev/pinia/dist/pinia.esm-browser.js",
+                    "vue-router": "/dist/vendor-dev/vue-router/dist/vue-router.esm-browser.js",
                     "@vue/devtools-api": "/e2e/devtools-stub.mjs",
                     "@vueuse/shared": "/node_modules/.pnpm/@vueuse+shared@14.2.1_vue@3.5.31_typescript@6.0.2_/node_modules/@vueuse/shared/dist/index.js",
                     "nostics": "/node_modules/.pnpm/nostics@1.2.0/node_modules/nostics/dist/index.mjs"
@@ -66,11 +68,11 @@
         <script type="module">
             // Importar Vue y plugins desde rutas absolutas (igual que el compilador)
             import { createApp } from '/node_modules/vue/dist/vue.esm-browser.js';
-            import { createPinia } from '/node_modules/pinia/dist/pinia.esm-browser.js';
+            import { createPinia } from '/dist/vendor-dev/pinia/dist/pinia.esm-browser.js';
             import {
                 createRouter,
                 createMemoryHistory,
-            } from '/node_modules/vue-router/dist/vue-router.esm-browser.js';
+            } from '/dist/vendor-dev/vue-router/dist/vue-router.esm-browser.js';
 
             // Componente compilado por VersaCompiler (el que estamos probando)
             import App from '/public/importTestApp.js';

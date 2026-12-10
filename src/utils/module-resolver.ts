@@ -1,5 +1,5 @@
 // Opción con librería 'resolve' (npm install resolve)
-import fs, { readFileSync } from 'node:fs';
+import fs, { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { cwd, env } from 'node:process';
 
@@ -403,9 +403,12 @@ function findOptimalESMVersion(
 }
 
 // Función mejorada para detectar automáticamente entry points browser-compatible
-function simpleESMResolver(moduleName: string): string | null {
+function simpleESMResolver(
+    moduleName: string,
+    nodeModulesDir = join(cwd(), 'node_modules'),
+): string | null {
     try {
-        const nodeModulesPath = join(cwd(), 'node_modules', moduleName);
+        const nodeModulesPath = join(nodeModulesDir, moduleName);
         let packagePath: string;
 
         try {
@@ -672,6 +675,7 @@ export function getModulePath(
 export function getModuleSubPath(
     moduleName: string,
     fromFile?: string,
+    nodeModulesDir = join(cwd(), 'node_modules'),
 ): string | null {
     // Verificar si el módulo está en la lista de excluidos
     if (EXCLUDED_MODULES.has(moduleName)) {
@@ -683,13 +687,18 @@ export function getModuleSubPath(
 
     // Si no hay subPath, delegar al resolver normal
     if (!subPath) {
-        return getModulePath(moduleName, fromFile);
+        return EXCLUDED_MODULES.has(moduleName)
+            ? null
+            : getNodeModulesRelativePath(
+                  simpleESMResolver(moduleName, nodeModulesDir),
+                  fromFile,
+              );
     }
 
     // Es un subpath: resolver con el packageName correcto
     if (moduleName.includes('/')) {
         try {
-            const nodeModulesPath = join(cwd(), 'node_modules', packageName);
+            const nodeModulesPath = join(nodeModulesDir, packageName);
             const packagePath = join(nodeModulesPath, 'package.json');
 
             if (!fs.existsSync(packagePath)) {
@@ -745,4 +754,33 @@ export function getModuleSubPath(
 
     // Si no es un subpath, usar el resolver normal
     return getModulePath(moduleName, fromFile);
+}
+
+/**
+ * Resuelve un import por nombre desde el archivo que lo hace, como Node: subiendo desde su ruta REAL hasta un
+ * `node_modules/<paquete>`. Con pnpm las dependencias de un paquete (vue-router → nostics) solo están junto a él
+ * en `.pnpm/<paquete>@<versión>/node_modules/`, no en la raíz: desde la raíz del proyecto no se encuentran.
+ * Devuelve la ruta web (`/node_modules/.pnpm/…`) o null.
+ */
+export function resolveBareFrom(
+    moduleName: string,
+    importer: string,
+): string | null {
+    if (EXCLUDED_MODULES.has(moduleName)) return null;
+    const { packageName } = parseModuleSpecifier(moduleName);
+    let dir: string;
+    try {
+        dir = dirname(realpathSync(importer));
+    } catch {
+        return null;
+    }
+    for (;;) {
+        const nodeModulesDir = join(dir, 'node_modules');
+        if (fs.existsSync(join(nodeModulesDir, packageName, 'package.json'))) {
+            return getModuleSubPath(moduleName, undefined, nodeModulesDir);
+        }
+        const parent = dirname(dir);
+        if (parent === dir) return null;
+        dir = parent;
+    }
 }

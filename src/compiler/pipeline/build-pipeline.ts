@@ -89,6 +89,37 @@ function distToSource(specifier: string): string {
     );
 }
 
+// Un alias puede apuntar fuera de PATH_SOURCE (`e@/*` → examples/): su import compilado queda bajo PATH_DIST
+// (`/dist/js/x.js`) igual que uno de src/. ¿Existe ese archivo en la carpeta de algún alias?
+async function existeEnRaizDeAlias(specifier: string): Promise<boolean> {
+    const pathAlias = getParsedPathAlias() as Record<
+        string,
+        string[] | string
+    > | null;
+    if (!pathAlias || !env.PATH_DIST) return false;
+    const distPrefix = `/${env.PATH_DIST.replace(/^\.[/\\]/, '').replace(/[/\\]$/, '')}/`;
+    const limpio = specifier.split(/[?#]/)[0]!;
+    if (!limpio.startsWith(distPrefix)) return false;
+    const rel = limpio.slice(distPrefix.length).replace(/\.js$/, '');
+    for (const targets of Object.values(pathAlias)) {
+        for (const target of Array.isArray(targets) ? targets : [targets]) {
+            const base = path.resolve(cwd(), target.replace(/\*$/, ''), rel);
+            for (const ext of [
+                '',
+                '.ts',
+                '.vue',
+                '.js',
+                '.mjs',
+                '.cjs',
+                '.json',
+            ]) {
+                if (await fileExists(base + ext)) return true;
+            }
+        }
+    }
+    return false;
+}
+
 async function fileExists(filePath: string): Promise<boolean> {
     try {
         await stat(filePath);
@@ -264,7 +295,8 @@ export class BuildPipeline {
             if (
                 propio &&
                 !(await fileExists(resolvedDep)) &&
-                !(comoSalida && (await fileExists(comoSalida)))
+                !(comoSalida && (await fileExists(comoSalida))) &&
+                !(absoluta && (await existeEnRaizDeAlias(request)))
             ) {
                 errors.push(
                     `imports: no existe el archivo importado '${request}' (se buscó ${path.relative(cwd(), resolvedDep)})`,

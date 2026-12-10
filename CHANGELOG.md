@@ -5,6 +5,14 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.1.2] - 2026-12-10
+
+### 🐛 Correcciones
+
+- **Imports inexistentes: falso positivo con alias fuera de `src/`** (`e@/*` → `examples/`): el import compilado queda bajo `PATH_DIST` y solo se buscaba su fuente en `PATH_SOURCE`. Ahora también en las carpetas de los alias.
+- **Dependencias transitivas con pnpm en vendor:** vue-router 5 (`nostics`, `@vue/devtools-api`) y pinia no se resolvían porque pnpm no las deja en la raíz de `node_modules` («import bare… no se pudo resolver»). Si el paquete no está en la raíz se resuelve como Node, desde la ruta real del paquete que lo importa (`.pnpm/<paquete>/node_modules/`). La raíz va primero: así un paquete como Vue mantiene una sola URL e instancia.
+- **E2E:** el arnés compila `lineHr` antes que el módulo que lo importa, y las páginas de prueba cargan pinia y vue-router por la misma URL que los módulos compilados (`/dist/vendor-dev/…`); antes había dos instancias de pinia y la app avanzada no arrancaba.
+
 ## [3.1.1] - 2026-12-10
 
 ### 🐛 Correcciones

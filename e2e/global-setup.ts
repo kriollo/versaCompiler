@@ -27,15 +27,16 @@ const FILES: FileSpec[] = [
         neededAt: 'public/importTestApp.js', // index.html carga desde /public/
     },
     {
+        src: 'examples/js/components/lineHr.vue',
+        expectedOut: 'dist/lineHr.js',
+        // Antes que operacionesMatematicas: el compilador verifica que sus imports existan.
+        // operacionesMatematicas.js usa @/* alias → compila a /dist/public/js/components/lineHr.js
+        neededAt: 'dist/public/js/components/lineHr.js',
+    },
+    {
         src: 'examples/js/module/operacionesMatematicas.vue',
         expectedOut: 'dist/operacionesMatematicas.js',
         neededAt: 'public/operacionesMatematicas.js', // importTestApp.js usa './operacionesMatematicas.js'
-    },
-    {
-        src: 'examples/js/components/lineHr.vue',
-        expectedOut: 'dist/lineHr.js',
-        // operacionesMatematicas.js usa @/* alias → compila a /dist/public/js/components/lineHr.js
-        neededAt: 'dist/public/js/components/lineHr.js',
     },
     {
         src: 'examples/js/sampleFile.ts',

@@ -205,4 +205,42 @@ describe('BuildPipeline - resolución de dependencias con alias', () => {
             expect.arrayContaining([padre, indice]),
         );
     });
+
+    it('un import con alias a una carpeta fuera de PATH_SOURCE (e@ → examples) no es "inexistente"', async () => {
+        const srcDir = path.join(dir, 'src');
+        const ejemplos = path.join(dir, 'examples', 'js');
+        mkdirSync(srcDir);
+        mkdirSync(ejemplos, { recursive: true });
+        writeFileSync(
+            path.join(ejemplos, 'toggle.vue'),
+            '<template><p /></template>\n',
+        );
+        const entryFile = path.join(srcDir, 'entry.ts');
+        writeFileSync(
+            entryFile,
+            "import t from '/dist/js/toggle.js';\nexport { t };\n",
+        );
+
+        const original = {
+            dist: env.PATH_DIST,
+            source: env.PATH_SOURCE,
+            cwd: process.cwd(),
+        };
+        env.PATH_DIST = './dist';
+        env.PATH_SOURCE = srcDir;
+        env.PATH_ALIAS = JSON.stringify({
+            'e@/*': [path.join(dir, 'examples')],
+        });
+        try {
+            const result = await new BuildPipeline(
+                createPassthroughPlugins(),
+            ).compileFile(entryFile);
+            expect(result.errors).toEqual([]);
+        } finally {
+            if (original.dist === undefined) delete env.PATH_DIST;
+            else env.PATH_DIST = original.dist;
+            if (original.source === undefined) delete env.PATH_SOURCE;
+            else env.PATH_SOURCE = original.source;
+        }
+    });
 });

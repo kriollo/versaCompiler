@@ -5,12 +5,14 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>VersaCompiler — Contact Manager E2E</title>
 
+        <!-- pinia y vue-router importan paquetes por nombre: versacompiler los sirve desde /dist/vendor-dev/ en desarrollo.
+             La página debe usar esa misma URL que los módulos compilados, o habría dos instancias (pinia sin app.use). -->
         <script type="importmap">
             {
                 "imports": {
                     "vue": "/node_modules/vue/dist/vue.esm-browser.js",
-                    "pinia": "/node_modules/pinia/dist/pinia.esm-browser.js",
-                    "vue-router": "/node_modules/vue-router/dist/vue-router.esm-browser.js",
+                    "pinia": "/dist/vendor-dev/pinia/dist/pinia.esm-browser.js",
+                    "vue-router": "/dist/vendor-dev/vue-router/dist/vue-router.esm-browser.js",
                     "@vue/devtools-api": "/e2e/devtools-stub.mjs",
                     "@vueuse/shared": "/node_modules/.pnpm/@vueuse+shared@14.2.1_vue@3.5.31_typescript@6.0.2_/node_modules/@vueuse/shared/dist/index.js",
                     "zod": "/node_modules/.pnpm/zod@4.3.6/node_modules/zod/index.js",
@@ -57,7 +59,7 @@
 
         <script type="module">
             import { createApp } from '/node_modules/vue/dist/vue.esm-browser.js';
-            import { createPinia } from '/node_modules/pinia/dist/pinia.esm-browser.js';
+            import { createPinia } from '/dist/vendor-dev/pinia/dist/pinia.esm-browser.js';
 
             import App from '/dist/ContactManagerApp.js';
 
