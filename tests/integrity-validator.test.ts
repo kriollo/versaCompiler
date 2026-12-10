@@ -200,6 +200,31 @@ describe('IntegrityValidator', () => {
             expect(result.checks.structure).toBe(true);
         });
 
+        it.each([
+            ['después de una flecha', 'const esRutaInterna = (url) => /^\\/(?![/\\\\])/.test(url);'],
+            ['después de return', 'function f(u) { return /^\\/(?![/\\\\])/.test(u); }'],
+            ['después de case', 'switch (x) { case /[/]/.source: break; }'],
+            ['después de un operador de comparación', 'const ok = a > /[/(]/.source.length;'],
+        ])('reconoce un regex %s aunque tenga "/" en su character class', (_contexto, code) => {
+            // Bug real: el inicio del regex solo se reconocía tras = ( [ , ; : ! & | ? + - {, así que tras
+            // «=>» o «return» el primer '/' se tomaba como división y el '/' de [/\\] abría un regex falso,
+            // dejando ( y [ desbalanceados («Estructura de código inválida»).
+            const result = integrityValidator.validate(code, code, 'test:regex-contexto', {
+                throwOnError: false,
+            });
+
+            expect(result.checks.structure).toBe(true);
+        });
+
+        it('sigue tratando como división un "/" después de un identificador o paréntesis', () => {
+            const code = 'const r = (a + b) / c[0] / total / obj.in / [1][0];';
+            const result = integrityValidator.validate(code, code, 'test:division', {
+                throwOnError: false,
+            });
+
+            expect(result.checks.structure).toBe(true);
+        });
+
         it('no confunde una división dentro de una interpolación con un regex', () => {
             // Bug real: el carácter previo a un template (ej. el '(' de una
             // llamada a función) quedaba "pegado" como contexto al entrar en

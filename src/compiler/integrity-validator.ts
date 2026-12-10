@@ -260,9 +260,16 @@ export class IntegrityValidator {
                 nextChar !== '/' &&
                 nextChar !== '*'
             ) {
-                // Contexto donde se espera regex (no división)
-                const regexContext = /[=([,;:!&|?+\-{]$/;
-                if (regexContext.test(prevNonWhitespaceChar)) {
+                // Contexto donde se espera regex (no división): después de un operador o puntuación que
+                // abre una expresión (incluye => < > * % ^ ~), o de una palabra clave que precede a una
+                // expresión (return /re/, case /re/…). Tras un identificador, número, ) o ] es división.
+                const regexContext = /[=([,;:!&|?+\-{<>*%^~]$/;
+                const palabraPrevia =
+                    /(?:^|[^\w$.])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)\s*$/;
+                if (
+                    regexContext.test(prevNonWhitespaceChar) ||
+                    palabraPrevia.test(code.slice(Math.max(0, i - 12), i))
+                ) {
                     inRegex = true;
                     inRegexCharClass = false;
                     i++;

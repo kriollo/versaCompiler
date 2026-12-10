@@ -5,6 +5,17 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.0.6] - 2026-12-09
+
+### 🐛 Correcciones
+
+- **`--ci` rechazaba código válido con un regex después de `=>` o `return`** («Integrity validation failed … Estructura de código inválida»), y el archivo no se compilaba. El validador de integridad solo reconocía el inicio de un regex literal después de `= ( [ , ; : ! & | ? + - {`. En `(url) => /^\/(?![/\\])/.test(url)`, que minificado queda `e=>/…/`, tomaba el primer `/` como una división, y el `/` de la character class `[/\\]` abría un regex falso que dejaba `(` y `[` desbalanceados. Ahora también reconoce el regex después de `< > * % ^ ~` y de las palabras clave que preceden a una expresión (`return`, `typeof`, `case`, `in`, `of`, `new`, `delete`, `void`, `throw`, `do`, `else`, `yield`, `await`, `instanceof`; no después de `.`, para que `obj.in / 2` siga siendo división).
+
+### 📦 Dependencias
+
+- **Seguridad:** `html-minifier-next` ^9.1.2 (GHSA-9wmg-23wv-h297, vía minify-literals) y `ws` ^8.23.0 (GHSA-37g9-w4hg-h9qr, vía browser-sync) forzados en `pnpm-workspace.yaml`; `minimatch` 11.0.10.
+- **Desarrollo:** ESLint 10.16, OxLint 1.96, Vitest 5.1.2, Playwright 1.65.2, `vue-router` 5.6.1 y otros parches.
+
 ## [3.0.5] - 2026-12-06
 
 ### 🐛 Correcciones
