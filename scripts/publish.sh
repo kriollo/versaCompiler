@@ -12,7 +12,7 @@
 #   1. Subir "version" en package.json y añadir la entrada en CHANGELOG.md
 #   2. git commit -am "chore: versaCompiler X.Y.Z"
 #   3. git tag -a vX.Y.Z -m "versaCompiler X.Y.Z: ..." && git push origin master vX.Y.Z
-#   4. pnpm release
+#   4. pnpm release (o deja que .github/workflows/release.yml publique al subir el tag)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

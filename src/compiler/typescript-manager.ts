@@ -12,8 +12,6 @@ import {
     parseTypeScriptErrors,
     ScriptExtractionInfo,
 } from './typescript-error-parser';
-import { validateTypesWithLanguageService } from './typescript-sync-validator';
-import { TypeScriptWorkerPool } from './typescript-worker-pool';
 
 function toStructuredErrors(errors: CleanTypeScriptError[]): StructuredError[] {
     return errors.map(e => ({
@@ -31,11 +29,6 @@ interface CompileResult {
     error: Error | null;
     data: string | null;
     lang?: string;
-}
-
-interface TypeCheckResult {
-    diagnostics: typescript.Diagnostic[];
-    hasErrors: boolean;
 }
 
 /**
@@ -146,148 +139,6 @@ export const loadTypeScriptConfig = (
 export function invalidateConfigCache(): void {
     configCache = {};
 }
-
-/**
- * Crea una versión optimizada y serializable de las opciones del compilador typescript.
- * @param options - Opciones originales del compilador
- * @returns Opciones serializables seguras para workers
- */
-const createSerializableCompilerOptions = (
-    options: typescript.CompilerOptions,
-): Record<string, any> => {
-    // Respetar exactamente las opciones del tsconfig.json del usuario    // Respetar completamente la configuración del usuario del tsconfig.json
-    const result = { ...options };
-
-    // NO modificar ninguna opción del usuario - usar configuración exacta del tsconfig.json
-
-    return result;
-};
-
-/**
- * Crea un Language Service Host optimizado para validación de tipos eficiente.
- */
-
-/**
- * Valida tipos en archivos Vue antes de la compilación con soporte mejorado
- * @param vueContent - Contenido del archivo Vue
- * @param fileName - Nombre del archivo Vue
- * @param options - Opciones adicionales para la validación
- * @returns Resultado de la validación de tipos
- */
-export const validateVueTypes = (
-    vueContent: string,
-    fileName: string,
-    options?: {
-        strictMode?: boolean;
-        includeWarnings?: boolean;
-        compilerOptions?: typescript.CompilerOptions;
-    },
-): TypeCheckResult => {
-    // Extraer contenido del script de Vue
-    let scriptContent = '';
-
-    if (fileName.endsWith('.vue')) {
-        // Extraer contenido entre <script> y </script>
-        const scriptMatch = vueContent.match(
-            /<script[^>]*>([\s\S]*?)<\/script>/i,
-        );
-        if (scriptMatch && scriptMatch[1]) {
-            scriptContent = scriptMatch[1].trim();
-        } else {
-            // Si no hay script, no hay nada que validar
-            return { diagnostics: [], hasErrors: false };
-        }
-    } else {
-        // Para archivos .ts/.js normales, usar todo el contenido
-        scriptContent = vueContent;
-    }
-
-    // Si el script está vacío, no validar
-    if (!scriptContent.trim()) {
-        return { diagnostics: [], hasErrors: false };
-    }
-
-    // Cargar la configuración del usuario como base
-    const userConfig = loadTypeScriptConfig(fileName);
-
-    // Crear opciones del compilador respetando la configuración del usuario
-    let compilerOptions: typescript.CompilerOptions;
-
-    if (options?.compilerOptions) {
-        // Si se proporcionaron opciones explícitas, usarlas como base
-        compilerOptions = { ...options.compilerOptions };
-    } else {
-        // Usar la configuración del usuario como base
-        compilerOptions = { ...userConfig };
-    }
-
-    // Solo forzar las opciones ABSOLUTAMENTE necesarias para Vue
-    // Estas opciones se fuerzan porque son técnicamente requeridas para el funcionamiento correcto
-
-    if (fileName.endsWith('.vue')) {
-        // JSX: Necesario para que funcione el template compilation de Vue
-        compilerOptions.jsx = typescript.JsxEmit.Preserve;
-
-        // ModuleResolution: Necesario para resolver módulos Vue correctamente
-        if (!compilerOptions.moduleResolution) {
-            compilerOptions.moduleResolution =
-                typescript.ModuleResolutionKind.NodeJs;
-        }
-
-        // Lib: Asegurar que DOM esté disponible para archivos Vue, pero respetar otras libs del usuario
-        const currentLibs = compilerOptions.lib || userConfig.lib || ['ES2020'];
-        const hasDOM = currentLibs.some(
-            (lib: any) =>
-                typeof lib === 'string' &&
-                (lib.toLowerCase().includes('dom') ||
-                    lib.toLowerCase() === 'dom'),
-        );
-
-        if (!hasDOM) {
-            compilerOptions.lib = [...currentLibs, 'DOM', 'DOM.Iterable'];
-        }
-
-        // Types: Agregar 'vue' si no está presente, pero mantener otros types del usuario
-        const currentTypes = compilerOptions.types || userConfig.types || [];
-        if (!currentTypes.includes('vue')) {
-            compilerOptions.types = [...currentTypes, 'vue'];
-        }
-    }
-
-    // Configuraciones que mejoran la detección de errores pero respetan preferencias del usuario
-    // Solo se aplican si el usuario no las ha configurado explícitamente
-    if (compilerOptions.skipLibCheck === undefined) {
-        compilerOptions.skipLibCheck = true; // Para evitar errores en librerías externas
-    }
-
-    // Aplicar strictMode solo si el usuario no ha configurado estas opciones individualmente
-    if (options?.strictMode !== undefined) {
-        if (compilerOptions.noImplicitReturns === undefined) {
-            compilerOptions.noImplicitReturns = options.strictMode;
-        }
-        if (compilerOptions.noImplicitThis === undefined) {
-            compilerOptions.noImplicitThis = options.strictMode;
-        }
-        if (compilerOptions.strictNullChecks === undefined) {
-            compilerOptions.strictNullChecks = options.strictMode;
-        }
-        if (compilerOptions.strictFunctionTypes === undefined) {
-            compilerOptions.strictFunctionTypes = options.strictMode;
-        }
-        if (compilerOptions.exactOptionalPropertyTypes === undefined) {
-            compilerOptions.exactOptionalPropertyTypes = false; // Menos estricto por defecto
-        }
-        if (compilerOptions.noFallthroughCasesInSwitch === undefined) {
-            compilerOptions.noFallthroughCasesInSwitch = options.strictMode;
-        }
-    }
-
-    return validateTypesWithLanguageService(
-        fileName,
-        scriptContent, // Usar solo el contenido del script
-        compilerOptions,
-    );
-};
 
 /**
  * Limpia los export {} innecesarios que TypeScript agrega automáticamente
@@ -429,48 +280,8 @@ export const preCompileTS = async (
                     lang: 'ts',
                 };
             }
-        } // PASO 2: Type checking opcional (solo si está habilitado)
-        if (env.typeCheck === 'true') {
-            try {
-                const workerPool = TypeScriptWorkerPool.getInstance();
-
-                const serializableOptions =
-                    createSerializableCompilerOptions(compilerOptions);
-                const typeCheckResult = await workerPool.typeCheck(
-                    fileName,
-                    data,
-                    serializableOptions,
-                );
-
-                if (typeCheckResult.hasErrors) {
-                    const cleanErrors = parseTypeScriptErrors(
-                        typeCheckResult.diagnostics,
-                        fileName,
-                        data,
-                        scriptInfo,
-                    );
-                    const errorMessage = createUnifiedErrorMessage(cleanErrors);
-                    const error = new Error(errorMessage);
-                    // Marcar como error de tipo (no error del compilador)
-                    (error as any).isTypeError = true;
-                    (error as any).diagnostics =
-                        toStructuredErrors(cleanErrors);
-                    // Limpiar stack trace para no confundir con errores del compilador
-                    error.stack = undefined;
-                    return {
-                        error,
-                        data: null,
-                        lang: 'ts',
-                    };
-                }
-            } catch (typeCheckError) {
-                // Type checking falla, pero continuar con transpilación
-                console.warn(
-                    '[preCompileTS] ❌ Type checking falló, usando transpilación sin verificación de tipos:',
-                    typeCheckError,
-                );
-            }
         }
+        // Los tipos (-t) los verifica core-typecheck (project-type-checker.ts) sobre el archivo fuente
 
         // PASO 3: Devolver resultado optimizado
         let output = transpileResult.outputText;

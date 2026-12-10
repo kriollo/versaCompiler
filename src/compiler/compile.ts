@@ -2033,6 +2033,27 @@ function normalizeUserPlugins(plugins: unknown[] | undefined): Plugin[] {
     });
 }
 
+/**
+ * Arma el grafo de imports de todo PATH_SOURCE sin compilar (al iniciar --watch). Un archivo que no se puede
+ * leer o parsear se omite: lo registrará su compilación.
+ */
+export async function indexProjectGraph(): Promise<number> {
+    if (env.PIPELINE_V2 === 'false' || !env.PATH_SOURCE) return 0;
+    const pipeline = getBuildPipeline();
+    const base = normalizeRuta(path.resolve(env.PATH_SOURCE));
+    let total = 0;
+    for await (const rel of glob('**/*.{js,ts,vue,mjs,cjs}', { cwd: base })) {
+        if (rel.endsWith('.d.ts')) continue;
+        try {
+            await pipeline.indexFile(path.join(base, rel));
+            total++;
+        } catch {
+            // se registrará al compilarlo
+        }
+    }
+    return total;
+}
+
 export function getPipelineModuleGraph(): ModuleGraph | null {
     if (env.PIPELINE_V2 === 'false') return null;
     return getBuildPipeline().getModuleGraph();
@@ -2276,9 +2297,21 @@ export async function initCompile(
         const outFile = getOutputPath(file);
 
         // JSON, CSS e imágenes: copia + módulo .js, sin pasar por el pipeline
-        const { isStaticAsset, emitStaticAsset } =
+        const { isStaticAsset, emitStaticAsset, importedFromOutput } =
             await import('./static-assets');
         if (isStaticAsset(file)) {
+            // Solo si un .vue/.ts/.js lo importa (como en --all): una imagen pegada en src/ sin usar no deja
+            // imagen.png ni imagen.png.js en el webroot. Al importarla, compileWithPipeline la emite.
+            const importers =
+                getBuildPipeline().getModuleGraph().getNode(path.resolve(file))
+                    ?.importers.size ?? 0;
+            if (
+                importers === 0 &&
+                !(await importedFromOutput(outFile, env.PATH_DIST || '.'))
+            ) {
+                // 'skipped': el watcher no recarga la página por un archivo que nadie usa
+                return { success: true, action: 'skipped' };
+            }
             await emitStaticAsset(file, outFile);
             // 'extension': el watcher lo traduce a reloadFull
             return { success: true, output: outFile, action: 'extension' };
@@ -3212,18 +3245,6 @@ export async function initCompileAll(): Promise<boolean> {
             filesToCompile.map(f => path.extname(f)),
         );
         await moduleManager.preloadForContext('batch', fileExtensions);
-
-        // Configurar worker pool para modo batch
-        try {
-            const { TypeScriptWorkerPool } =
-                (await import('./typescript-worker-pool')) as {
-                    TypeScriptWorkerPool: any;
-                };
-            const workerPool = TypeScriptWorkerPool.getInstance();
-            workerPool.setMode('batch');
-        } catch {
-            // Error silencioso en configuración del pool
-        }
 
         // Fase 6: Compilación (el progreso continúa en compileWithConcurrencyLimit)
         progressManager.updateProgress(

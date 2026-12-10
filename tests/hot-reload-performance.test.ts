@@ -36,6 +36,12 @@ describe('Hot Reload Performance Tests', () => {
         // Crear directorios de prueba
         await mkdir(srcDir, { recursive: true });
         await mkdir(outputDir, { recursive: true });
+        // Importado por el test de cuellos de botella: un import a un archivo inexistente es un error de compilación
+        await writeFile(
+            path.join(srcDir, 'utils.js'),
+            'export const someUtil = 1;\n',
+            'utf-8',
+        );
     });
 
     afterAll(async () => {

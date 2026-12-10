@@ -1,9 +1,7 @@
 // Los globals (describe, it, expect) están disponibles gracias a vitest.config.ts
 import {
-    detectAndTagTemplateStrings,
     detectContentType,
     minifyTemplate,
-    removeTemporaryTags,
 } from '../src/compiler/minifyTemplate';
 
 import { describe, it, expect } from 'vitest';
@@ -36,58 +34,6 @@ describe('minifyTemplate - Sistema de detección automática', () => {
         it('debe devolver unknown para contenido no identificable', () => {
             const plainText = 'Just a simple string';
             expect(detectContentType(plainText)).toBe('unknown');
-        });
-    });
-
-    describe('detectAndTagTemplateStrings', () => {
-        it('debe agregar tag temporal a template string con CSS', () => {
-            const code = 'styleTag.innerHTML = `body { color: red; }`';
-            const result = detectAndTagTemplateStrings(code);
-
-            expect(result).toContain('__VERSA_TEMP__css`');
-            expect(result).toContain('body { color: red; }');
-        });
-
-        it('debe agregar tag temporal a template string con HTML', () => {
-            const code = 'const html = `<div><p>Hello</p></div>`';
-            const result = detectAndTagTemplateStrings(code);
-
-            expect(result).toContain('__VERSA_TEMP__html`');
-            expect(result).toContain('<div><p>Hello</p></div>');
-        });
-
-        it('NO debe agregar tag si ya tiene html``', () => {
-            const code = 'const html = html`<div>Test</div>`';
-            const result = detectAndTagTemplateStrings(code);
-
-            expect(result).not.toContain('__VERSA_TEMP__');
-            expect(result).toBe(code);
-        });
-
-        it('NO debe agregar tag a template strings cortos', () => {
-            const code = 'const short = `test`';
-            const result = detectAndTagTemplateStrings(code);
-
-            expect(result).not.toContain('__VERSA_TEMP__');
-            expect(result).toBe(code);
-        });
-    });
-
-    describe('removeTemporaryTags', () => {
-        it('debe remover tags temporales __VERSA_TEMP__html', () => {
-            const code = 'const html = __VERSA_TEMP__html`<div>Test</div>`';
-            const result = removeTemporaryTags(code);
-
-            expect(result).toBe('const html = `<div>Test</div>`');
-            expect(result).not.toContain('__VERSA_TEMP__');
-        });
-
-        it('debe remover tags temporales __VERSA_TEMP__css', () => {
-            const code = 'const css = __VERSA_TEMP__css`body { color: red; }`';
-            const result = removeTemporaryTags(code);
-
-            expect(result).toBe('const css = `body { color: red; }`');
-            expect(result).not.toContain('__VERSA_TEMP__');
         });
     });
 
@@ -139,6 +85,30 @@ describe('minifyTemplate - Sistema de detección automática', () => {
 
             expect(result.error).toBeNull();
             expect(result.code).toBe(code);
+        });
+
+        it('HTML: la indentación pasa a un espacio, se quitan comentarios y las ${} quedan intactas', async () => {
+            const code = [
+                'el.innerHTML = `',
+                '    <div class="caja">',
+                '        <!-- aviso -->',
+                '        <span>${nombre}</span>  <b>${`anidado ${x}`}</b>',
+                '    </div>',
+                '`;',
+            ].join('\n');
+            const result = await minifyTemplate(code, 'test.js');
+            expect(result.code).toBe(
+                'el.innerHTML = ` <div class="caja"> <span>${nombre}</span>  <b>${`anidado ${x}`}</b> </div> `;',
+            );
+        });
+
+        it('no toca <pre>/<textarea> ni texto que solo parece un template (comentario o string)', async () => {
+            const pre =
+                'el.innerHTML = `<pre>\n  a\n    b\n</pre><div>x</div>`;';
+            expect((await minifyTemplate(pre, 'a.js')).code).toBe(pre);
+            const falso =
+                "// el.innerHTML = `\n  <div>\n  </div>`\nconst s = '`<div>\\n   </div>`';";
+            expect((await minifyTemplate(falso, 'b.js')).code).toBe(falso);
         });
 
         it('debe skip archivos sin backticks', async () => {

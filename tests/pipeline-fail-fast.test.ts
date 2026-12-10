@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { env } from 'node:process';
 
@@ -87,7 +86,9 @@ describe('Pipeline: fail-fast cuando un stage de transform falla', () => {
     let dir: string;
 
     beforeEach(() => {
-        dir = mkdtempSync(path.join(tmpdir(), 'versa-fail-fast-'));
+        // Dentro del repo: -t revisa contra el programa del proyecto y 'vue' debe resolverse
+        mkdirSync(path.join(process.cwd(), 'temp'), { recursive: true });
+        dir = mkdtempSync(path.join(process.cwd(), 'temp', 'versa-fail-fast-'));
         // -t de compileDev: typeCheck activo (es lo que dispara el TS2339 real)
         env.typeCheck = 'true';
         env.isPROD = 'false';

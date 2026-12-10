@@ -6,6 +6,14 @@ import { compileFile } from '../src/compiler/compile';
 import { resetModuleResolutionOptimizer } from '../src/compiler/module-resolution-optimizer';
 import { estandarizaCode } from '../src/compiler/transforms';
 
+// Restaurar sin reemplazar process.env: `import { env } from 'node:process'` conserva el objeto original
+function restoreEnv(original: NodeJS.ProcessEnv): void {
+    for (const key of Object.keys(process.env)) {
+        if (!(key in original)) delete process.env[key];
+    }
+    Object.assign(process.env, original);
+}
+
 const ALIAS_VITE_STYLE = JSON.stringify({ '@/*': ['src'], 'P@/*': ['public'] });
 
 describe('estandarizaCode - re-exports: casos adicionales', () => {
@@ -20,7 +28,7 @@ describe('estandarizaCode - re-exports: casos adicionales', () => {
 
     afterEach(() => {
         resetModuleResolutionOptimizer();
-        process.env = { ...originalEnv };
+        restoreEnv(originalEnv);
     });
 
     it('dos sentencias de re-export del mismo módulo se resuelven ambas (posiciones distintas)', async () => {
@@ -78,7 +86,7 @@ describe('compileFile - re-exports en el pipeline completo', () => {
 
     beforeEach(async () => {
         resetModuleResolutionOptimizer();
-        process.env = { ...originalEnv };
+        restoreEnv(originalEnv);
         process.env.PATH_ALIAS = ALIAS_VITE_STYLE;
         process.env.PATH_DIST = outDir;
         process.env.VERBOSE = 'false';
@@ -89,12 +97,17 @@ describe('compileFile - re-exports en el pipeline completo', () => {
 
     afterEach(async () => {
         resetModuleResolutionOptimizer();
-        process.env = { ...originalEnv };
+        restoreEnv(originalEnv);
         await rm(workDir, { recursive: true, force: true });
     });
 
     it('un .ts con re-exports compila a rutas navegables y elimina el `export type`', async () => {
         const file = join(workDir, 'theme.ts');
+        await writeFile(
+            join(workDir, 'local.ts'),
+            'export const local = 1;\n',
+            'utf-8',
+        );
         await writeFile(
             file,
             [

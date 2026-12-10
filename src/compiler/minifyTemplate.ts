@@ -1,315 +1,158 @@
-import { minifyHTMLLiterals } from 'minify-literals';
+import { parseSync } from 'oxc-parser';
 
 import { logger } from '../servicios/logger';
 
 import { integrityValidator } from './integrity-validator';
 
-const defaultMinifyOptions = {
-    // Opciones esenciales para componentes Vue
-    caseSensitive: true, // Preserva mayúsculas/minúsculas en nombres de componentes
-    keepClosingSlash: true, // ✅ MANTIENE el slash de cierre <component />
-    collapseWhitespace: true, // Elimina espacios en blanco
-    removeComments: true, // Elimina comentarios HTML
-    minifyCSS: true, // ✅ Minifica CSS inline (importante para estilos Vue)
-    minifyJS: true, // Minifica JS inline en atributos
-
-    // Configuración para frameworks (Vue/React)
-    conservativeCollapse: false, // Colapso más agresivo de espacios
-    preserveLineBreaks: false, // No preservar saltos de línea
-
-    // Importante: NO remover atributos necesarios de Vue
-    removeAttributeQuotes: false, // NO quitar comillas (Vue las necesita en :prop y @event)
-    removeEmptyAttributes: false, // NO quitar atributos vacíos (Vue los usa)
-    removeRedundantAttributes: false, // NO quitar atributos redundantes
-
-    // Optimizaciones seguras
-    useShortDoctype: true, // Usar <!DOCTYPE html> corto
-};
-
-// Marcadores únicos para identificar tags temporales
-const TEMP_TAG_MARKER = '__VERSA_TEMP__';
-const TEMP_HTML_TAG = `${TEMP_TAG_MARKER}html`;
-const TEMP_CSS_TAG = `${TEMP_TAG_MARKER}css`;
+/**
+ * Minifica (en --prod) el HTML y el CSS que viven en template strings (`innerHTML = \`...\``, `html\`...\``,
+ * alertas…). Los .vue no pasan por aquí con HTML: su template ya es una función de render.
+ *
+ * Se recorren los template literals reales del AST (no texto que parezca uno dentro de un comentario o un
+ * string) y solo se tocan sus partes literales, nunca las `${expresiones}`:
+ * - HTML: la indentación y los saltos de línea pasan a un espacio y se quitan los comentarios. No se borra el
+ *   espacio entre etiquetas: así se ve igual que antes (el navegador ya colapsa espacios seguidos).
+ * - CSS: se quitan comentarios y espacios alrededor de `{ } : ; , > + ~`.
+ * Un literal con `<pre>`, `<textarea>` o `white-space` no se toca: ahí los espacios son contenido.
+ */
 
 /**
- * Detecta el tipo de contenido dentro de un template string
- * @param content - Contenido del template string
+ * Detecta el tipo de contenido de un template string
  * @returns 'css' | 'html' | 'mixed' | 'unknown'
  */
 const detectContentType = (content: string): string => {
-    // Remover template expressions ${...} para análisis más preciso
+    // Sin las ${expresiones}, para no confundir su código con el contenido
     const cleanContent = content.replace(/\$\{[^}]+\}/g, '');
 
-    // Detectar CSS: Buscar selectores y propiedades CSS
     const hasCSSBraces =
         cleanContent.includes('{') && cleanContent.includes('}');
     const hasCSSProperties = /[a-z-]+\s*:\s*[^;]+;/.test(cleanContent);
     const hasMediaQueries = /@media|@keyframes|@import/.test(cleanContent);
     const isCSSLike = hasCSSBraces && (hasCSSProperties || hasMediaQueries);
 
-    // Detectar código TypeScript (para evitar falsos positivos)
+    // Código TypeScript con genéricos (`<T>`) no es HTML
     const hasTypeScriptSyntax =
         /\b(function|const|let|var|interface|type|declare|export|import)\b/.test(
             cleanContent,
         );
-    const hasTypeScriptGenerics = /<[A-Z][^>]*>|<\{/.test(cleanContent); // <T>, <T extends Foo>, <{}>
-
-    // Si parece código TypeScript, no intentar minificar
+    const hasTypeScriptGenerics = /<[A-Z][^>]*>|<\{/.test(cleanContent);
     if (hasTypeScriptSyntax && hasTypeScriptGenerics) {
         return 'unknown';
     }
 
-    // Detectar HTML: Buscar tags HTML REALES (no genéricos TypeScript)
-    // Tags HTML comunes para evitar falsos positivos
-    const hasHTMLElements =
+    // Etiquetas HTML reales (no genéricos de TypeScript)
+    const isHTMLLike =
         /<(div|span|p|a|button|input|form|table|ul|ol|li|h[1-6]|section|article|nav|header|footer|main|aside|style|script)[^>]*>/i.test(
             cleanContent,
-        );
-    const hasHTMLClosingTags =
+        ) ||
         /<\/(div|span|p|a|button|input|form|table|ul|ol|li|h[1-6]|section|article|nav|header|footer|main|aside|style|script)>/i.test(
             cleanContent,
         );
-    const isHTMLLike = hasHTMLElements || hasHTMLClosingTags;
 
-    // Detectar contenido mixto (CSS + HTML juntos)
-    if (isCSSLike && isHTMLLike) {
-        return 'mixed';
-    }
-
-    if (isCSSLike) {
-        return 'css';
-    }
-
-    if (isHTMLLike) {
-        return 'html';
-    }
-
+    if (isCSSLike && isHTMLLike) return 'mixed';
+    if (isCSSLike) return 'css';
+    if (isHTMLLike) return 'html';
     return 'unknown';
 };
 
-/**
- * Detecta template strings sin tags y les agrega tags temporales según su contenido
- * @param code - Código fuente a procesar
- * @returns Código con tags temporales agregados
- */
-const detectAndTagTemplateStrings = (code: string): string => {
-    try {
-        // Patrón para detectar template strings sin tag html`` o css``
-        // Busca: = ` ... ` o : ` ... ` pero NO html` o css`
-        // Negative lookbehind: (?<!html|css|TEMP_TAG_MARKER)
-        const templateStringPattern = new RegExp(
-            `(?<!html|css|${TEMP_TAG_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\\`([^\`]+?)\\\``,
-            'gs',
-        );
+const minifyHtmlPart = (raw: string): string =>
+    raw.replace(/<!--[\s\S]*?-->/g, '').replace(/\s*\n\s*/g, ' ');
 
-        return code.replace(templateStringPattern, (match, content) => {
-            // No procesar si ya tiene un tag (doble verificación)
-            if (
-                match.includes('html`') ||
-                match.includes('css`') ||
-                match.includes(TEMP_TAG_MARKER)
-            ) {
-                return match;
-            }
+const minifyCssPart = (raw: string): string =>
+    raw
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\s+/g, ' ')
+        .replace(/\s*([{}:;,>+~])\s*/g, '$1')
+        .replace(/;}/g, '}');
 
-            // No procesar template strings vacíos o muy cortos (probablemente strings simples)
-            if (content.trim().length < 10) {
-                return match;
-            }
+interface Quasi {
+    start: number;
+    end: number;
+    value: { raw: string };
+}
 
-            // Detectar tipo de contenido
-            const contentType = detectContentType(content);
-
-            // Solo agregar tag si es CSS o HTML (contenido minificable)
-            if (contentType === 'css') {
-                return `${TEMP_CSS_TAG}\`${content}\``;
-            } else if (contentType === 'html' || contentType === 'mixed') {
-                return `${TEMP_HTML_TAG}\`${content}\``;
-            }
-
-            // Si es unknown o JavaScript, no agregar tag
-            return match;
-        });
-    } catch (error) {
-        logger.warn(
-            '[MinifyTemplate] Error detectando template strings:',
-            error,
-        );
-        return code;
+function collectTemplateLiterals(node: unknown, out: Quasi[][]): void {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+        for (const child of node) collectTemplateLiterals(child, out);
+        return;
     }
-};
-
-/**
- * Remueve los tags temporales agregados por detectAndTagTemplateStrings
- * @param code - Código con tags temporales
- * @returns Código limpio sin tags temporales
- */
-const removeTemporaryTags = (code: string): string => {
-    try {
-        // Remover tags temporales: __VERSA_TEMP__html` -> `
-        const tempHtmlPattern = new RegExp(`${TEMP_HTML_TAG}\\\``, 'g');
-        const tempCssPattern = new RegExp(`${TEMP_CSS_TAG}\\\``, 'g');
-
-        return code.replace(tempHtmlPattern, '`').replace(tempCssPattern, '`');
-    } catch (error) {
-        logger.warn(
-            '[MinifyTemplate] Error removiendo tags temporales:',
-            error,
-        );
-        return code;
+    const n = node as Record<string, unknown>;
+    if (n.type === 'TemplateLiteral') out.push(n.quasis as Quasi[]);
+    for (const key in n) {
+        if (key !== 'parent') collectTemplateLiterals(n[key], out);
     }
-};
+}
 
-/**
- * Minifica CSS dentro de tagged templates
- * Ahora soporta múltiples formatos: =html`...`, :html`...`, =css`...`, etc.
- */
-const minifyCSS = (code: string): string => {
-    try {
-        // Patrón expandido para detectar diferentes contextos:
-        // - Asignaciones: =html` o =css`
-        // - Propiedades de objeto: : html` o : css`
-        // - Template strings standalone: html` o css`
-        // - Tags temporales: __VERSA_TEMP__css` o __VERSA_TEMP__html`
-        const cssPattern =
-            /(?:=|:|\s)(html|css|__VERSA_TEMP__html|__VERSA_TEMP__css)?`([^`]+)`/g;
+/** El código con el HTML/CSS de sus template literals minificado (si no parsea: el original). */
+function minifyLiterals(code: string, fileName: string): string {
+    const { program, errors } = parseSync(fileName, code, {
+        sourceType: 'module',
+        lang: 'js',
+    });
+    if (errors.length) return code;
 
-        return code.replace(cssPattern, (match, tag, content) => {
-            const looksLikeCSS =
-                content.includes('{') &&
-                content.includes('}') &&
-                /[a-z-]+\s*:\s*[^;]+;/.test(content);
-            // Si no tiene tag, no procesar aquí (se procesará en detectAndTagTemplateStrings)
-            if (!tag && !looksLikeCSS) {
-                return match;
+    const literals: Quasi[][] = [];
+    collectTemplateLiterals(program, literals);
+
+    const replacements: { start: number; end: number; value: string }[] = [];
+    for (const quasis of literals) {
+        // Las ${expresiones} no cuentan como contenido
+        const content = quasis.map(q => q.value.raw).join('\u0000');
+        if (content.trim().length < 10) continue;
+        if (/<pre\b|<textarea\b|white-space/i.test(content)) continue;
+        const type = detectContentType(content);
+        const minify =
+            type === 'html' || type === 'mixed'
+                ? minifyHtmlPart
+                : type === 'css'
+                  ? minifyCssPart
+                  : null;
+        if (!minify) continue;
+        for (const q of quasis) {
+            const raw = code.slice(q.start, q.end);
+            const value = minify(raw);
+            if (value !== raw) {
+                replacements.push({ start: q.start, end: q.end, value });
             }
-
-            // Solo minificar si parece ser CSS (contiene { y })
-            if (content.includes('{') && content.includes('}')) {
-                // Minificar CSS: remover espacios innecesarios
-                const minified = content
-                    .replace(/\/\*[\s\S]*?\*\//g, '') // Remover comentarios CSS
-                    .replace(/\s+/g, ' ') // Normalizar múltiples espacios a uno
-                    .replace(/\s*{\s*/g, '{') // Remover espacios alrededor de {
-                    .replace(/\s*}\s*/g, '}') // Remover espacios alrededor de }
-                    .replace(/\s*:\s*/g, ':') // Remover espacios alrededor de :
-                    .replace(/\s*;\s*/g, ';') // Remover espacios alrededor de ;
-                    .replace(/;\s*}/g, '}') // Remover ; antes de }
-                    .replace(/,\s*/g, ',') // Remover espacios después de ,
-                    .replace(/\s*>\s*/g, '>') // Remover espacios en selectores >
-                    .replace(/\s*\+\s*/g, '+') // Remover espacios en selectores +
-                    .replace(/\s*~\s*/g, '~') // Remover espacios en selectores ~
-                    .trim();
-
-                // Preservar el prefijo original (=, :, espacio)
-                const prefix = match.charAt(0);
-                const tagPart = tag || ''; // Si no hay tag, usar string vacío
-                return `${prefix}${tagPart}\`${minified}\``;
-            }
-
-            // Si no es CSS, devolver sin cambios
-            return match;
-        });
-    } catch (error) {
-        logger.warn('[MinifyTemplate] Error minificando CSS:', error);
-        return code;
+        }
     }
-};
+
+    replacements.sort((a, b) => b.start - a.start);
+    let result = code;
+    for (const r of replacements) {
+        result = result.slice(0, r.start) + r.value + result.slice(r.end);
+    }
+    return result;
+}
 
 const minifyTemplate = async (data: string, fileName: string) => {
     try {
-        // ⚠️ SKIP: Archivos de definiciones de tipos TypeScript
-        // Estos archivos NO contienen template strings HTML/CSS para minificar
-        if (
-            fileName.endsWith('.d.ts') ||
-            fileName.includes('types') ||
-            fileName.includes('type-')
-        ) {
+        // Sin backticks no hay template strings
+        if (fileName.endsWith('.d.ts') || !data.includes('`')) {
             return { code: data, error: null };
         }
 
-        // ⚠️ SKIP: Archivos sin backticks (no tienen template strings)
-        if (!data.includes('`')) {
-            return { code: data, error: null };
-        }
+        const finalCode = minifyLiterals(data, fileName);
 
-        // ✨ NUEVO FLUJO DE TRES PASOS:
-
-        // PASO 1: Detectar y etiquetar template strings sin tags
-        // Esto agrega tags temporales (__VERSA_TEMP__html` o __VERSA_TEMP__css`)
-        // a template strings que contienen HTML o CSS pero no tienen tag
-        let code = detectAndTagTemplateStrings(data);
-
-        // PASO 2: Minificar CSS en tagged templates (html`...` y css`...`)
-        // Esto incluye los tags temporales agregados en el paso 1
-        code = minifyCSS(code);
-
-        // PASO 3: Minificar templates HTML con minify-literals
-        // Esta librería procesa todos los template strings con tags html`` y css``
-        // Solo procesar si realmente hay tags html`` o css`` en el código
-        let minifiedCode = code;
-        if (
-            code.includes('html`') ||
-            code.includes('css`') ||
-            code.includes(TEMP_HTML_TAG) ||
-            code.includes(TEMP_CSS_TAG)
-        ) {
-            try {
-                const minified = await minifyHTMLLiterals(code, {
-                    fileName,
-                    html: defaultMinifyOptions,
-                    sourceMap: false,
-                });
-                if (minified && minified.code) {
-                    minifiedCode = minified.code;
-                }
-            } catch (parseError) {
-                // Si minifyHTMLLiterals falla (ej: encuentra código TypeScript en vez de HTML),
-                // devolver el código sin minificar en lugar de fallar completamente
-                logger.warn(
-                    `[MinifyTemplate] minifyHTMLLiterals falló para ${fileName}, usando código sin minificar:`,
-                    parseError instanceof Error
-                        ? parseError.message
-                        : String(parseError),
-                );
-                // minifiedCode ya tiene el valor de code
-            }
-        }
-
-        // PASO 4: Remover tags temporales agregados en el paso 1
-        // Esto convierte __VERSA_TEMP__html` de vuelta a ` para que el código
-        // final no contenga los marcadores temporales
-        const finalCode = removeTemporaryTags(minifiedCode);
-
-        // VALIDACIÓN DE INTEGRIDAD - Solo si flag está activo
         if (process.env.CHECK_INTEGRITY === 'true') {
             const validation = integrityValidator.validate(
                 data,
                 finalCode,
                 `minifyTemplate:${fileName}`,
                 {
-                    skipSyntaxCheck: true, // No validar sintaxis (puede no ser JS puro)
+                    skipSyntaxCheck: true,
                     verbose: process.env.VERBOSE === 'true',
-                    // Graceful degrade en vez de hard-fail (mismo patrón que
-                    // minify.ts): un falso positivo de la validación de
-                    // integridad no debe tumbar el build entero, solo
-                    // renunciar a la minificación de este template.
+                    // Un falso positivo solo renuncia a minificar este archivo, no tumba el build
                     throwOnError: false,
                 },
             );
-
             if (!validation.valid) {
                 logger.warn(
                     `⚠️  Validación de integridad fallida para template ${fileName}: ${validation.errors.join(', ')}`,
                 );
                 logger.warn(`   Usando template original sin minificar`);
                 return { code: data, error: null };
-            }
-
-            if (process.env.VERBOSE === 'true') {
-                logger.info(
-                    `✅ Validación de template OK para ${fileName} (${validation.metrics.duration.toFixed(2)}ms)`,
-                );
             }
         }
 
@@ -323,11 +166,4 @@ const minifyTemplate = async (data: string, fileName: string) => {
     }
 };
 
-// ✨ Exportar funciones y configuración
-export {
-    defaultMinifyOptions,
-    detectAndTagTemplateStrings,
-    detectContentType,
-    minifyTemplate,
-    removeTemporaryTags,
-};
+export { detectContentType, minifyTemplate };

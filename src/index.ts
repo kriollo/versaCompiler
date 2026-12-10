@@ -66,16 +66,7 @@ export interface CompileResult {
 // .d.ts publicados (solo se exporta esta superficie) y la carga sigue siendo lazy.
 const COMPILER = './compiler/compile.js';
 const READ_CONFIG = './servicios/readConfig.js';
-const TS_POOL = './compiler/typescript-worker-pool.js';
 const CLIENT_ENV = './compiler/client-env.js';
-
-/** Cierra los workers de TypeScript para que el proceso del usuario pueda salir. */
-async function shutdown(): Promise<void> {
-    const { TypeScriptWorkerPool } = (await import(TS_POOL)) as {
-        TypeScriptWorkerPool: { getInstance(): { terminate(): Promise<void> } };
-    };
-    await TypeScriptWorkerPool.getInstance().terminate();
-}
 
 type CompilerModule = {
     initCompileAll(): Promise<boolean>;
@@ -122,11 +113,7 @@ export async function build(options: BuildOptions = {}): Promise<boolean> {
     await setup(options);
     env.isALL = 'true';
     const { initCompileAll } = (await import(COMPILER)) as CompilerModule;
-    try {
-        return await initCompileAll();
-    } finally {
-        await shutdown();
-    }
+    return initCompileAll();
 }
 
 /** Compila un único archivo (equivale a `versacompiler --file <ruta>`). */
@@ -137,10 +124,6 @@ export async function compile(
     await setup(options);
     env.isALL = 'false';
     const { compileFile } = (await import(COMPILER)) as CompilerModule;
-    try {
-        const result = await compileFile(path.resolve(filePath));
-        return { success: !!result?.success, output: result?.output ?? '' };
-    } finally {
-        await shutdown();
-    }
+    const result = await compileFile(path.resolve(filePath));
+    return { success: !!result?.success, output: result?.output ?? '' };
 }

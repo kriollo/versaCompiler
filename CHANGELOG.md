@@ -5,6 +5,30 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.1.0] - 2026-12-10
+
+### ⚠️ Cambio importante
+
+- **`-t` verifica los tipos como vue-tsc.** Un programa de TypeScript con el `tsconfig.json` del proyecto donde los `.vue` entran como archivos reales (`@vue/language-core` + `@volar/typescript`): se revisan los templates, los macros (`defineModel`, `generic="…"`) y los imports se resuelven de verdad (ya no se filtra TS2307). Antes se revisaba el código ya compilado por Vue, con falsos positivos (TS2558 en `defineModel`, TS2304 en `generic`) y sin ver los errores de template. Un proyecto con errores que el chequeo anterior no veía empieza a fallar `-t`. Reemplaza al pool de workers de TypeScript (`typescript-worker-pool`, `typescript-sync-validator`).
+
+### ✨ Mejoras
+
+- **Imports inexistentes:** un import relativo o bajo `PATH_DIST` que no existe (ni como fuente ni como salida) es un error de compilación.
+- **Grafo de imports completo:** incluye los re-exports (`export … from`) y los `import('literal')`, y se arma al iniciar `--watch` (HMR en cascada y assets importados sin recompilar antes).
+- **Aviso de paquetes CommonJS:** importar un archivo de `node_modules` que solo es CommonJS avisa al compilar en vez de fallar en el navegador.
+- **Publicación desde GitHub:** `.github/workflows/release.yml` publica en npm al subir un tag `vX.Y.Z` (trusted publishing con provenance).
+
+### 🐛 Correcciones
+
+- **`--watch` y assets:** una imagen, CSS o JSON de `src/` que ningún módulo importa ya no deja `archivo.ext` + `archivo.ext.js` en la salida (ni pisa una salida de Tailwind).
+- **Configuración recargada:** el optimizador de resolución de módulos se reinicia si cambian `PATH_ALIAS`, `PATH_DIST` o `PATH_SOURCE` (y ya no deja timers vivos al reiniciarse).
+- `browserSync.ts`: errores de tipos en `readFile`.
+
+### 📦 Dependencias
+
+- **Sin `minify-literals`:** el HTML/CSS de los template strings se minifica con oxc-parser (solo partes literales de template literals reales; respeta `<pre>`, `<textarea>` y `white-space`). Con eso salen `html-minifier-next`, `svgo` y `css-what` y sus avisos de `pnpm audit` en los proyectos.
+- Nuevas: `@vue/language-core` y `@volar/typescript` (las de vue-tsc).
+
 ## [3.0.7] - 2026-12-10
 
 ### ✨ Mejoras

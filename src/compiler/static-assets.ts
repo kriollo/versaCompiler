@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { env } from 'node:process';
 
@@ -89,4 +89,26 @@ export async function emitStaticAsset(
     await copyFile(file, outFile);
     await writeFile(`${outFile}.js`, wrapperFor(file, content), 'utf-8');
     return true;
+}
+
+/**
+ * Algún módulo compilado en `outDir` importa el asset: transforms reescribe `./x.png` → `./x.png.js`, así que
+ * se busca ese nombre. Sirve en --watch, que no conoce el grafo de lo compilado en sesiones anteriores.
+ */
+// ponytail: busca por nombre de archivo; un asset homónimo importado desde otra carpeta también cuenta
+export async function importedFromOutput(
+    outFile: string,
+    outDir: string,
+): Promise<boolean> {
+    const needle = `${path.basename(outFile)}.js`;
+    for await (const rel of glob('**/*.js', { cwd: outDir })) {
+        if (
+            /^(vendor|vendor-dev|node_modules)[\\/]/.test(rel) ||
+            rel.endsWith(needle)
+        )
+            continue;
+        if ((await readFile(path.join(outDir, rel), 'utf-8')).includes(needle))
+            return true;
+    }
+    return false;
 }

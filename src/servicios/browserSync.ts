@@ -185,7 +185,7 @@ class BrowserSyncFileCache {
             if (!this.shouldCache(filePath)) {
                 const content = await fs.readFile(
                     filePath,
-                    this.isBinaryFile(filePath) ? undefined : 'utf-8',
+                    this.isBinaryFile(filePath) ? null : 'utf-8',
                 );
                 return {
                     content,
@@ -212,7 +212,7 @@ class BrowserSyncFileCache {
             const isBinary = this.isBinaryFile(filePath);
             const content = await fs.readFile(
                 filePath,
-                isBinary ? undefined : 'utf-8',
+                isBinary ? null : 'utf-8',
             );
             const contentType = this.getContentType(filePath);
 

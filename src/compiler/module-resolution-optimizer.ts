@@ -107,18 +107,34 @@ export class ModuleResolutionOptimizer {
         this.setupPeriodicRefresh();
     }
 
+    /** Configuración con la que se armaron los índices y el caché de resoluciones */
+    private static signature = '';
+
     public static getInstance(): ModuleResolutionOptimizer {
+        // Alias, salida o fuente distintos (config recargada en --watch, otro proyecto vía API, tests): los
+        // índices y el caché de la configuración anterior ya no sirven
+        const signature = `${env.PATH_ALIAS}|${env.PATH_DIST}|${env.PATH_SOURCE}`;
+        if (
+            ModuleResolutionOptimizer.instance &&
+            ModuleResolutionOptimizer.signature !== signature
+        ) {
+            ModuleResolutionOptimizer.resetInstance();
+        }
         if (!ModuleResolutionOptimizer.instance) {
             ModuleResolutionOptimizer.instance =
                 new ModuleResolutionOptimizer();
+            ModuleResolutionOptimizer.signature = signature;
         }
         return ModuleResolutionOptimizer.instance;
     }
 
     /**
-     * Resetea la instancia del singleton (útil para tests)
+     * Resetea la instancia del singleton
      */
     public static resetInstance(): void {
+        if (ModuleResolutionOptimizer.instance) {
+            clearInterval(ModuleResolutionOptimizer.instance.refreshTimer);
+        }
         ModuleResolutionOptimizer.instance = null as any;
     }
 
@@ -997,8 +1013,10 @@ export class ModuleResolutionOptimizer {
     /**
      * Configura actualización periódica de índices
      */
+    private refreshTimer?: ReturnType<typeof setInterval>;
+
     private setupPeriodicRefresh(): void {
-        setInterval(() => {
+        this.refreshTimer = setInterval(() => {
             if (Date.now() - this.lastIndexUpdate > this.indexRefreshInterval) {
                 if (env.VERBOSE === 'true') {
                     logger.info(

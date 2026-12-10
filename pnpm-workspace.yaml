@@ -102,8 +102,5 @@ minimumReleaseAgeExclude:
 overrides:
   'glob@>=9.0.0 <14.0.2': ^14.0.2
   'minimatch@>=7.0.0 <11.0.1': ^11.0.1
-  # GHSA-9wmg-23wv-h297: html-minifier-next vía minify-literals; GHSA-37g9-w4hg-h9qr: ws vía browser-sync
-  html-minifier-next: ^9.1.2
+  # GHSA-37g9-w4hg-h9qr: ws vía browser-sync
   ws: ^8.23.0
-  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff: css-what vía minify-literals > html-minifier-next > svgo
-  css-what: ^8.1.0

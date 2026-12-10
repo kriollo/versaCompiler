@@ -405,6 +405,7 @@ class WatchDebouncer {
             }
             if (result.success) {
                 sockets?.emit('compileOk', { filePath: change.filePath });
+                if (result.action === 'skipped') return;
                 if (change.cascade) return;
                 // Registrar el output para que el middleware HMR reescriba imports dependientes
                 if (result.output) {
@@ -729,10 +730,17 @@ export async function initChokidar(bs: any) {
             setImmediate(async () => {
                 try {
                     // Pre-cargar módulos básicos que se usarán en compilación
-                    await Promise.all([
+                    const [{ indexProjectGraph }] = await Promise.all([
                         import('../compiler/compile'),
                         import('../compiler/parser'),
                     ]);
+                    // Grafo de imports desde el inicio: HMR en cascada y assets importados sin recompilar antes
+                    const indexados = await indexProjectGraph();
+                    if (env.VERBOSE === 'true') {
+                        logger.info(
+                            `🕸️  Grafo de imports: ${indexados} archivos`,
+                        );
+                    }
                 } catch {
                     // Ignorar errores de pre-carga, no son críticos
                 }

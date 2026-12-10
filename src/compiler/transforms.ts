@@ -13,7 +13,13 @@ import {
     getOptimizedModulePath,
 } from './module-resolution-optimizer';
 import { parser } from './parser';
-import { copyVendorFile, devModuleUrl, isVendorEnabled, toVendorUrl } from './vendor';
+import {
+    avisarSiCommonJS,
+    copyVendorFile,
+    devModuleUrl,
+    isVendorEnabled,
+    toVendorUrl,
+} from './vendor';
 
 // ✨ OPTIMIZACIÓN CRÍTICA: Cache de PATH_ALIAS parseado
 let cachedPathAlias: any = null;
@@ -346,7 +352,7 @@ interface ModuleRequestLiteral {
  * quedaba sin resolver. Se deduplica por posición: `export { a, b } from 'x'` trae una entrada por
  * especificador, todas con el mismo `moduleRequest`.
  */
-function collectStaticModuleRequests(ast: any): ModuleRequestLiteral[] {
+export function collectStaticModuleRequests(ast: any): ModuleRequestLiteral[] {
     const requests = new Map<number, ModuleRequestLiteral>();
     const add = (request: any) => {
         const { value, start, end } = request ?? {};
@@ -384,6 +390,7 @@ async function vendorize(newPath: string): Promise<string> {
     const pathAlias = getParsedPathAlias() ?? {};
     const resolver = (specifier: string, importer: string) =>
         resolveModuleRequest(specifier, importer, pathAlias);
+    await avisarSiCommonJS(newPath);
     if (env.isPROD !== 'true') return devModuleUrl(newPath, resolver);
     if (!isVendorEnabled()) return newPath;
     const vendorUrl = toVendorUrl(newPath);

@@ -108,6 +108,48 @@ export function createCorePlugins(): Plugin[] {
         },
     };
 
+    // -t: tipos del archivo FUENTE (.vue/.ts/.js con checkJs) dentro del programa de todo el proyecto, como
+    // vue-tsc (templates y macros incluidos). Corre primero: con errores no se compila (fail-fast del driver).
+    const typeCheckPlugin: Plugin = {
+        name: 'core-typecheck',
+        async onTransform(args: TransformArgs): Promise<TransformResult> {
+            if (env.typeCheck !== 'true') return {};
+            if (!['vue', 'ts', 'js'].includes(args.loader)) return {};
+            try {
+                const { checkProjectFile } =
+                    await import('../project-type-checker');
+                const diagnostics = checkProjectFile(args.path);
+                if (!diagnostics?.length) return {};
+                const { parseTypeScriptErrors, createUnifiedErrorMessage } =
+                    await import('../typescript-error-parser');
+                const clean = parseTypeScriptErrors(
+                    diagnostics,
+                    args.path,
+                    args.contents,
+                );
+                return {
+                    errors: [
+                        withStageError(
+                            'typescript',
+                            createUnifiedErrorMessage(clean),
+                        ),
+                    ],
+                    diagnostics: clean.map(e => ({
+                        stage: 'typescript',
+                        message: e.message,
+                        severity: 'error' as const,
+                        loc:
+                            e.line !== undefined
+                                ? { line: e.line, column: e.column ?? 0 }
+                                : undefined,
+                    })),
+                };
+            } catch (error) {
+                return { errors: [withStageError('typescript', error)] };
+            }
+        },
+    };
+
     const vuePlugin: Plugin = {
         name: 'core-vue',
         async onTransform(args: TransformArgs): Promise<TransformResult> {
@@ -278,6 +320,7 @@ export function createCorePlugins(): Plugin[] {
 
     return [
         loadPlugin,
+        typeCheckPlugin,
         vuePlugin,
         tsPlugin,
         transformPlugin,

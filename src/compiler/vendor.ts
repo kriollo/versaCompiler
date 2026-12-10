@@ -39,7 +39,8 @@ function vendorRoot(): string {
  * Las copias de un `.mjs` se publican como `.mjs.js`: el .htaccess de los proyectos bloquea `.mjs` en Apache y el
  * router de desarrollo de PHP no los sirve (con `.js` no choca con el `x.js` CommonJS del mismo paquete).
  */
-const servible = (rel: string): string => (rel.endsWith('.mjs') ? `${rel}.js` : rel);
+const servible = (rel: string): string =>
+    rel.endsWith('.mjs') ? `${rel}.js` : rel;
 
 /** `/node_modules/vue/x.js` → `/dist/vendor/vue/x.js` (o null si no aplica). */
 export function toVendorUrl(webPath: string): string | null {
@@ -54,6 +55,7 @@ export function resetVendorCache(): void {
     copied.clear();
     devNeedsCopy.clear();
     devCopied.clear();
+    avisados.clear();
 }
 
 /** Resuelve un import bare (`vue`) a su ruta web (`/node_modules/vue/...`). */
@@ -216,7 +218,8 @@ const devNeedsCopy = new Map<string, boolean>();
 const devCopied = new Set<string>();
 const devEnCurso = new Set<string>();
 
-const esBare = (value: string): boolean => !/^(\.{1,2}\/|\/|https?:|data:)/.test(value);
+const esBare = (value: string): boolean =>
+    !/^(\.{1,2}\/|\/|https?:|data:)/.test(value);
 
 /**
  * Las copias de desarrollo van aparte de las de --prod (`<outDir>/vendor-dev/`): `vendor/` puede estar versionado
@@ -244,7 +247,10 @@ async function leerModulo(rel: string): Promise<string | null> {
  * (`from "apexcharts/core"`) o si importa, por ruta relativa, un archivo que lo necesita. Lo demás (Vue y la mayoría
  * de los paquetes) se sigue sirviendo desde /node_modules.
  */
-async function needsDevCopy(webPath: string, resolveBare: BareResolver): Promise<boolean> {
+async function needsDevCopy(
+    webPath: string,
+    resolveBare: BareResolver,
+): Promise<boolean> {
     const known = devNeedsCopy.get(webPath);
     if (known !== undefined) return known;
     // Ciclos de imports relativos: mientras se calcula, cuenta como «no» y el resultado final lo corrige
@@ -259,7 +265,10 @@ async function needsDevCopy(webPath: string, resolveBare: BareResolver): Promise
                 needs = true;
                 break;
             }
-            if (request.value.startsWith('./') || request.value.startsWith('../')) {
+            if (
+                request.value.startsWith('./') ||
+                request.value.startsWith('../')
+            ) {
                 const dep = `${NODE_MODULES_PREFIX}${path.posix.join(path.posix.dirname(rel), request.value)}`;
                 if (await needsDevCopy(dep, resolveBare)) {
                     needs = true;
@@ -272,6 +281,34 @@ async function needsDevCopy(webPath: string, resolveBare: BareResolver): Promise
     return needs;
 }
 
+const avisados = new Set<string>();
+
+/**
+ * Un import de un paquete que solo publica CommonJS (`module.exports`/`require`) no carga en el navegador
+ * (no hay bundler que lo convierta): se avisa al compilar, una vez por archivo, en vez de fallar en runtime.
+ */
+export async function avisarSiCommonJS(webPath: string): Promise<void> {
+    if (!webPath.startsWith(NODE_MODULES_PREFIX) || avisados.has(webPath))
+        return;
+    avisados.add(webPath);
+    const rel = webPath.slice(NODE_MODULES_PREFIX.length).split(/[?#]/)[0]!;
+    if (!/\.(c?js)$/.test(rel)) return;
+    const code = await leerModulo(rel);
+    if (code === null) return;
+    const { module } = parseSync(rel, code, {
+        sourceType: 'module',
+        lang: 'js',
+    });
+    if (
+        module.hasModuleSyntax ||
+        !/\bmodule\.exports\b|\bexports\.\w+\s*=|\brequire\s*\(/.test(code)
+    )
+        return;
+    logger.warn(
+        `⚠️  ${rel} es CommonJS: el navegador no puede importarlo sin un bundler. Usa un build ESM del paquete (campo "module" o "exports" → "import") o una alternativa con ESM.`,
+    );
+}
+
 /**
  * Desarrollo (sin --prod): la ruta con la que el navegador debe cargar `/node_modules/<archivo>`.
  *
@@ -281,14 +318,22 @@ async function needsDevCopy(webPath: string, resolveBare: BareResolver): Promise
  * archivo importado (vendor si también lo necesita, /node_modules si no). Así cada archivo tiene una sola URL y no
  * se cargan dos copias del mismo módulo (Vue sigue en /node_modules, igual que en el resto del código de desarrollo).
  */
-export async function devModuleUrl(webPath: string, resolveBare: BareResolver): Promise<string> {
-    if (!webPath.startsWith(NODE_MODULES_PREFIX) || env.VENDOR === 'false') return webPath;
+export async function devModuleUrl(
+    webPath: string,
+    resolveBare: BareResolver,
+): Promise<string> {
+    if (!webPath.startsWith(NODE_MODULES_PREFIX) || env.VENDOR === 'false')
+        return webPath;
     if (!(await needsDevCopy(webPath, resolveBare))) return webPath;
     const vendorUrl = devVendorUrl(webPath);
     const rel = webPath.slice(NODE_MODULES_PREFIX.length).split(/[?#]/)[0]!;
     const destino = path.join(devVendorRoot(), servible(rel));
     // existsSync: si se borró outDir entre builds (--co, --watch) hay que recopiar
-    if (devCopied.has(webPath) && (devEnCurso.has(webPath) || existsSync(destino))) return vendorUrl;
+    if (
+        devCopied.has(webPath) &&
+        (devEnCurso.has(webPath) || existsSync(destino))
+    )
+        return vendorUrl;
     devCopied.add(webPath);
     devEnCurso.add(webPath);
     try {
@@ -308,7 +353,8 @@ async function escribirDev(
     const code = await leerModulo(rel);
     if (code === null) return webPath;
     const source = path.join(cwd(), 'node_modules', rel);
-    const replacements: Array<{ start: number; end: number; value: string }> = [];
+    const replacements: Array<{ start: number; end: number; value: string }> =
+        [];
     for (const request of moduleRequests(code, source)) {
         let target: string | null = null;
         if (request.value.startsWith('./') || request.value.startsWith('../')) {
@@ -331,9 +377,18 @@ async function escribirDev(
     }
     try {
         await mkdir(path.dirname(destino), { recursive: true });
-        await writeFile(destino, applyReplacements(code, replacements), 'utf-8');
+        await writeFile(
+            destino,
+            applyReplacements(code, replacements),
+            'utf-8',
+        );
         const ignorar = path.join(devVendorRoot(), '.gitignore');
-        if (!existsSync(ignorar)) await writeFile(ignorar, '# Generado por versaCompiler (desarrollo): no versionar\n*\n', 'utf-8');
+        if (!existsSync(ignorar))
+            await writeFile(
+                ignorar,
+                '# Generado por versaCompiler (desarrollo): no versionar\n*\n',
+                'utf-8',
+            );
     } catch (error) {
         logger.warn(
             `⚠️ vendor: no se pudo escribir ${rel}: ${error instanceof Error ? error.message : String(error)}`,

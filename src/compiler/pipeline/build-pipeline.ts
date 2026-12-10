@@ -1,9 +1,9 @@
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { cwd, env } from 'node:process';
 
 import { parser } from '../parser';
-import { getParsedPathAlias } from '../transforms';
+import { collectStaticModuleRequests, getParsedPathAlias } from '../transforms';
 
 import { ModuleGraph } from './module-graph';
 import { PluginDriver } from './plugin-driver';
@@ -37,17 +37,15 @@ function getAstType(loader: string) {
     return loader === 'ts' ? 'ts' : 'js';
 }
 
-function collectModuleRequests(ast: any): string[] {
-    const requests: string[] = [];
-    const staticImports = ast?.module?.staticImports || [];
-    for (const item of staticImports) {
-        const value = item?.moduleRequest?.value;
-        if (typeof value === 'string') requests.push(value);
-    }
-    const dynamicImports = ast?.module?.dynamicImports || [];
-    for (const item of dynamicImports) {
-        const value = item?.moduleRequest?.value;
-        if (typeof value === 'string') requests.push(value);
+// Imports, re-exports (`export … from`) e `import('literal')`. En oxc el moduleRequest de un import dinámico
+// es solo un rango: el valor se lee del código (un template o una variable no se puede seguir).
+function collectModuleRequests(ast: any, code: string): string[] {
+    const requests = collectStaticModuleRequests(ast).map(r => r.value);
+    for (const item of ast?.module?.dynamicImports || []) {
+        const { start, end } = item?.moduleRequest ?? {};
+        if (typeof start !== 'number' || typeof end !== 'number') continue;
+        const literal = /^(['"])([^'"]*)\1$/.exec(code.slice(start, end));
+        if (literal) requests.push(literal[2]!);
     }
     return requests;
 }
@@ -147,6 +145,8 @@ async function resolveLocalImport(
 export class BuildPipeline {
     private driver: PluginDriver;
     private graph: ModuleGraph;
+    /** Archivos cuyos imports ya están en el grafo (compilados o indexados) */
+    private registrados = new Set<string>();
 
     constructor(plugins: Plugin[]) {
         this.driver = new PluginDriver(plugins);
@@ -155,6 +155,38 @@ export class BuildPipeline {
 
     getModuleGraph(): ModuleGraph {
         return this.graph;
+    }
+
+    /**
+     * Registra en el grafo los imports de un archivo FUENTE sin compilarlo (al iniciar --watch el grafo
+     * está vacío: sin esto el HMR en cascada y los assets importados solo se conocen tras recompilar).
+     * No pisa lo que ya registró una compilación.
+     */
+    async indexFile(filePath: string): Promise<void> {
+        if (this.registrados.has(filePath)) return;
+        let code = await readFile(filePath, 'utf-8');
+        let astType: 'js' | 'ts' =
+            path.extname(filePath) === '.ts' ? 'ts' : 'js';
+        if (filePath.endsWith('.vue')) {
+            const { parse } = await import('vue/compiler-sfc');
+            const { descriptor } = parse(code, { filename: filePath });
+            const scripts = [descriptor.script, descriptor.scriptSetup].filter(
+                s => s !== null,
+            );
+            code = scripts.map(s => s.content).join('\n');
+            astType = scripts.some(s => s.lang === 'ts') ? 'ts' : 'js';
+        }
+        const ast = await parser(`${filePath}?index`, code, astType);
+        const deps: string[] = [];
+        for (const request of collectModuleRequests(ast, code)) {
+            const dep = await resolveLocalImport(filePath, request);
+            if (dep && (await fileExists(dep))) deps.push(dep);
+        }
+        // Una compilación terminada mientras se leía el archivo manda
+        if (!this.registrados.has(filePath)) {
+            this.registrados.add(filePath);
+            this.graph.updateImports(filePath, deps);
+        }
     }
 
     async hotUpdate(args: HotUpdateArgs): Promise<HotUpdateResult> {
@@ -214,14 +246,34 @@ export class BuildPipeline {
         }
 
         const ast = await parser(entryPath, finalCode, getAstType(finalLoader));
-        const requests = collectModuleRequests(ast);
+        const requests = collectModuleRequests(ast, finalCode);
         const resolvedDeps: string[] = [];
         for (const request of requests) {
             const resolvedDep = await resolveLocalImport(entryPath, request);
-            if (resolvedDep) resolvedDeps.push(resolvedDep);
+            if (!resolvedDep) continue;
+            resolvedDeps.push(resolvedDep);
+            // Import propio (relativo o bajo PATH_DIST) que no existe ni como fuente ni como salida
+            // (`/public/vendor/…`). TypeScript no lo detecta: el shim `declare module '*.vue'` acepta
+            // cualquier ruta y el 2307 se filtra. Una ruta absoluta fuera de PATH_DIST no es nuestra.
+            const absoluta = request.startsWith('/');
+            const propio =
+                !absoluta || distToSource(request) !== path.normalize(request);
+            const comoSalida = absoluta
+                ? path.join(cwd(), request.split(/[?#]/)[0]!)
+                : null;
+            if (
+                propio &&
+                !(await fileExists(resolvedDep)) &&
+                !(comoSalida && (await fileExists(comoSalida)))
+            ) {
+                errors.push(
+                    `imports: no existe el archivo importado '${request}' (se buscó ${path.relative(cwd(), resolvedDep)})`,
+                );
+            }
         }
 
         this.graph.updateImports(entryPath, resolvedDeps);
+        this.registrados.add(entryPath);
 
         await this.driver.end(errors);
 

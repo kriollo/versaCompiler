@@ -371,7 +371,7 @@ export const cleanExpiredMinificationCache = () => {
 /**
  * ✨ Minifica templates HTML/Vue ANTES de minificar JavaScript
  * Esta función combina la minificación de templates con la minificación JS en el orden correcto:
- * 1. Primero minifica templates HTML usando minify-literals
+ * 1. Primero minifica el HTML/CSS de los template strings (minifyTemplate.ts)
  * 2. Luego minifica el JavaScript resultante usando oxc-minify
  *
  * @param {string} data - El código a minificar (puede contener templates HTML)

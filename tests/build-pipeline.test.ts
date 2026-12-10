@@ -107,4 +107,102 @@ describe('BuildPipeline - resolución de dependencias con alias', () => {
             else env.PATH_SOURCE = original.source;
         }
     });
+
+    it('reporta un import propio que no existe (TypeScript no lo detecta en .vue)', async () => {
+        const srcDir = path.join(dir, 'src');
+        mkdirSync(srcDir);
+        writeFileSync(path.join(srcDir, 'existe.ts'), 'export default 1;\n');
+        const entryFile = path.join(srcDir, 'entry.ts');
+        writeFileSync(
+            entryFile,
+            [
+                "import a from './existe.js';",
+                "import b from './modalPie.js';",
+                "import c from '/dist/modalCabecera.js';",
+                "import d from '/node_modules/vue/package.json';",
+                'export { a, b, c, d };',
+                '',
+            ].join('\n'),
+        );
+
+        const original = { dist: env.PATH_DIST, source: env.PATH_SOURCE };
+        env.PATH_DIST = './dist';
+        env.PATH_SOURCE = srcDir;
+        try {
+            const result = await new BuildPipeline(
+                createPassthroughPlugins(),
+            ).compileFile(entryFile);
+
+            expect(result.errors).toHaveLength(2);
+            expect(result.errors[0]).toMatch(
+                /^imports: no existe el archivo importado '\.\/modalPie\.js'/,
+            );
+            expect(result.errors[1]).toMatch(
+                /^imports: no existe el archivo importado '\/dist\/modalCabecera\.js'/,
+            );
+        } finally {
+            if (original.dist === undefined) delete env.PATH_DIST;
+            else env.PATH_DIST = original.dist;
+            if (original.source === undefined) delete env.PATH_SOURCE;
+            else env.PATH_SOURCE = original.source;
+        }
+    });
+
+    it('los re-exports y los import() literales entran al grafo y se validan', async () => {
+        const srcDir = path.join(dir, 'src');
+        mkdirSync(srcDir);
+        const reexportado = path.join(srcDir, 'a.ts');
+        const dinamico = path.join(srcDir, 'b.ts');
+        writeFileSync(reexportado, 'export const a = 1;\n');
+        writeFileSync(dinamico, 'export const b = 1;\n');
+        const entryFile = path.join(srcDir, 'entry.ts');
+        writeFileSync(
+            entryFile,
+            [
+                "export * from './a.js';",
+                "export { z } from './falta.js';",
+                "export const cargar = () => import('./b.js');",
+                'export const variable = (n: string) => import(n);',
+                '',
+            ].join('\n'),
+        );
+
+        const result = await new BuildPipeline(
+            createPassthroughPlugins(),
+        ).compileFile(entryFile);
+
+        expect(result.dependencies).toContain(reexportado);
+        expect(result.dependencies).toContain(dinamico);
+        expect(result.errors).toHaveLength(1);
+        expect(result.errors[0]).toMatch(/'\.\/falta\.js'/);
+    });
+
+    it('indexFile registra los imports de un .vue y un .ts sin compilarlos (grafo al iniciar --watch)', async () => {
+        const srcDir = path.join(dir, 'src');
+        mkdirSync(srcDir);
+        const util = path.join(srcDir, 'util.ts');
+        const hijo = path.join(srcDir, 'Hijo.vue');
+        const padre = path.join(srcDir, 'Padre.vue');
+        const indice = path.join(srcDir, 'index.ts');
+        writeFileSync(util, 'export const u = 1;\n');
+        writeFileSync(hijo, '<template><p /></template>\n');
+        writeFileSync(
+            padre,
+            "<script setup lang=\"ts\">\n    import Hijo from './Hijo.vue';\n    import { u } from '@/util';\n    import type { X } from '@/tipos';\n</script>\n<template><Hijo :n=\"u\" /></template>\n",
+        );
+        writeFileSync(indice, "export * from './util';\n");
+        env.PATH_ALIAS = JSON.stringify({ '@/*': [srcDir] });
+
+        const pipeline = new BuildPipeline(createPassthroughPlugins());
+        await pipeline.indexFile(padre);
+        await pipeline.indexFile(indice);
+
+        const graph = pipeline.getModuleGraph();
+        expect([...graph.getNode(padre)!.imports].sort()).toEqual(
+            [hijo, util].sort(),
+        );
+        expect(graph.invalidate(util)).toEqual(
+            expect.arrayContaining([padre, indice]),
+        );
+    });
 });

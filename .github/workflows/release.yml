@@ -1,0 +1,58 @@
+name: Release
+
+# Publica en npm al subir un tag vX.Y.Z (el flujo de scripts/publish.sh, sin depender de la sesión local).
+# Usa trusted publishing (OIDC): sin NPM_TOKEN en el repo. Requiere configurar una vez en npmjs.com →
+# versacompiler → Settings → Trusted publishing: GitHub Actions, repo kriollo/versaCompiler, workflow release.yml.
+on:
+    push:
+        tags: ['v*.*.*']
+
+permissions:
+    contents: read
+    id-token: write # OIDC para npm (trusted publishing + provenance)
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    publish:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: pnpm/action-setup@v6
+
+            # npm >= 11.5 (incluido en Node 24) publica con OIDC
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  registry-url: https://registry.npmjs.org
+                  package-manager-cache: false
+
+            - name: El tag coincide con package.json y el CHANGELOG tiene la entrada
+              run: |
+                  VERSION=$(node -p "require('./package.json').version")
+                  [ "${GITHUB_REF_NAME}" = "v${VERSION}" ] || { echo "::error::El tag ${GITHUB_REF_NAME} no coincide con package.json (${VERSION})"; exit 1; }
+                  grep -q "^## \[${VERSION}\]" CHANGELOG.md || { echo "::error::CHANGELOG.md no tiene ## [${VERSION}]"; exit 1; }
+                  if npm view "versacompiler@${VERSION}" version >/dev/null 2>&1; then echo "::error::versacompiler@${VERSION} ya está en npm"; exit 1; fi
+
+            - name: Install dependencies
+              run: pnpm install
+
+            - name: Lint, test, typecheck y build
+              run: |
+                  pnpm lint
+                  pnpm test
+                  pnpm typecheck
+                  pnpm build
+
+            - name: Audit production dependencies
+              run: pnpm audit --prod
+
+            # Una versión con guion (3.1.0-beta.1) va al dist-tag "next"
+            - name: Publish
+              run: |
+                  VERSION=$(node -p "require('./package.json').version")
+                  TAG=latest; case "$VERSION" in *-*) TAG=next ;; esac
+                  npm publish --provenance --access public --tag "$TAG"
