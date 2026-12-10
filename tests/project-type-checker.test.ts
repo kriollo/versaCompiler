@@ -1,10 +1,17 @@
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    rmSync,
+    utimesSync,
+    writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
     checkProjectFile,
+    checkWholeProject,
     resetProjectTypeChecker,
 } from '../src/compiler/project-type-checker';
 
@@ -15,13 +22,13 @@ const write = (rel: string, content: string) => {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
 };
-const codes = (rel: string) =>
-    checkProjectFile(path.join(dir, rel))?.map(d => d.code) ?? null;
+const codes = async (rel: string) =>
+    (await checkProjectFile(path.join(dir, rel)))?.map(d => d.code) ?? null;
 
 describe('project-type-checker (-t como vue-tsc)', () => {
     const original = process.cwd();
 
-    beforeAll(() => {
+    beforeAll(async () => {
         rmSync(dir, { recursive: true, force: true });
         write(
             'tsconfig.json',
@@ -52,45 +59,68 @@ describe('project-type-checker (-t como vue-tsc)', () => {
             "import ConModel from './ConModel.vue';\nimport Falta from './Falta.vue';\nexport const c = [ConModel, Falta];\n",
         );
         process.chdir(dir);
-        resetProjectTypeChecker();
+        await resetProjectTypeChecker();
     });
 
-    afterAll(() => {
+    afterAll(async () => {
         process.chdir(original);
-        resetProjectTypeChecker();
+        await resetProjectTypeChecker();
         rmSync(dir, { recursive: true, force: true });
     });
 
-    it('defineModel no da error (antes: TS2558 sobre el _useModel compilado)', () => {
-        expect(codes('src/ConModel.vue')).toEqual([]);
+    it('defineModel no da error (antes: TS2558 sobre el _useModel compilado)', async () => {
+        expect(await codes('src/ConModel.vue')).toEqual([]);
     });
 
-    it('revisa el template, con la posición del .vue', () => {
-        const diags = checkProjectFile(path.join(dir, 'src/MalTemplate.vue'))!;
+    it('revisa el template, con la posición del .vue', async () => {
+        const diags = (await checkProjectFile(
+            path.join(dir, 'src/MalTemplate.vue'),
+        ))!;
         expect(diags.map(d => d.code)).toEqual([2339]);
-        const pos = diags[0]!.file!.getLineAndCharacterOfPosition(
-            diags[0]!.start!,
-        );
-        expect(pos.line + 1).toBe(5);
+        expect(diags[0]!.line).toBe(5);
     });
 
-    it('un import a un .vue inexistente es TS2307 (ya no se filtra)', () => {
-        expect(codes('src/usa.ts')).toEqual([2307]);
+    it('un import a un .vue inexistente es TS2307 (ya no se filtra)', async () => {
+        expect(await codes('src/usa.ts')).toEqual([2307]);
     });
 
-    it('reconstruye al cambiar un archivo y toma archivos nuevos', () => {
+    it('reconstruye al cambiar un archivo y toma archivos nuevos', async () => {
         write('src/Falta.vue', '<template><p>ok</p></template>\n');
         // El archivo nuevo cambia la resolución de usa.ts: tocarlo para forzar la reconstrucción
         const t = new Date(Date.now() + 2000);
         utimesSync(path.join(src, 'usa.ts'), t, t);
-        expect(codes('src/usa.ts')).toEqual([]);
+        expect(await codes('src/usa.ts')).toEqual([]);
 
         write('src/Nuevo.ts', 'export const x: number = "no";\n');
-        expect(codes('src/Nuevo.ts')).toEqual([2322]);
+        expect(await codes('src/Nuevo.ts')).toEqual([2322]);
     });
 
-    it('un archivo fuera del include también se verifica (entra como raíz, como en el editor)', () => {
+    it('un archivo fuera del include también se verifica (entra como raíz, como en el editor)', async () => {
         write('otro/fuera.ts', 'export const x: number = "no";\n');
-        expect(codes('otro/fuera.ts')).toEqual([2322]);
+        expect(await codes('otro/fuera.ts')).toEqual([2322]);
+    });
+
+    it('incremental: guarda el estado y un error se sigue reportando en la corrida siguiente', async () => {
+        write('src/ConError.ts', 'export const x: number = "no";\n');
+        expect(await codes('src/ConError.ts')).toEqual([2322]);
+        expect(
+            existsSync(path.join(dir, 'node_modules/.cache/versacompiler')),
+        ).toBe(true);
+        await resetProjectTypeChecker(); // otra corrida: el worker arranca desde el .tsbuildinfo
+        expect(await codes('src/ConError.ts')).toEqual([2322]);
+    });
+
+    it('--all: checkWholeProject devuelve los errores de todo el proyecto por archivo', async () => {
+        await resetProjectTypeChecker();
+        const porArchivo = (await checkWholeProject())!;
+        const conError = [...porArchivo.keys()]
+            .map(f => path.relative(dir, f))
+            .sort();
+        // otro/fuera.ts no está en el include: el worker nuevo no lo tiene como raíz extra
+        expect(conError).toEqual([
+            'src/ConError.ts',
+            'src/MalTemplate.vue',
+            'src/Nuevo.ts',
+        ]);
     });
 });

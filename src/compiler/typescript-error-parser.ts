@@ -358,3 +358,26 @@ export function registerCleanTypeScriptErrors(
         );
     });
 }
+
+/** Errores ya serializados por el worker de tipos (línea y columna del archivo fuente) en el formato del reporte. */
+export function cleanErrorsFromPlain(
+    diagnostics: {
+        code: number;
+        message: string;
+        line?: number;
+        column?: number;
+    }[],
+    fileName: string,
+): CleanTypeScriptError[] {
+    return diagnostics.map(d => ({
+        file: fileName,
+        message: cleanErrorMessage(d.message),
+        severity: 'error',
+        help:
+            d.line === undefined
+                ? `Código TS${d.code}`
+                : `Código TS${d.code} | Línea ${d.line}, Columna ${d.column}`,
+        line: d.line,
+        column: d.column,
+    }));
+}

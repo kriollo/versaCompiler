@@ -3044,8 +3044,43 @@ async function compileWithConcurrencyLimit(
  * Compila todo el proyecto. Devuelve `false` si el linter detuvo el build o
  * hubo algún error de compilación, para que `--all` salga con código 1.
  */
+/** --all -t: los errores de tipos del proyecto (revisado en paralelo con la compilación) van al resumen. */
+async function registrarErroresDeTipos(): Promise<void> {
+    const { checkWholeProject } = await import('./project-type-checker');
+    const { cleanErrorsFromPlain, createUnifiedErrorMessage } =
+        await import('./typescript-error-parser');
+    const porArchivo = await checkWholeProject();
+    for (const [archivo, diagnosticos] of porArchivo ?? []) {
+        const limpios = cleanErrorsFromPlain(diagnosticos, archivo);
+        const error = new Error(createUnifiedErrorMessage(limpios));
+        (error as any).isTypeError = true;
+        const primero = limpios[0];
+        await handleCompilationError(
+            error,
+            archivo,
+            'typescript',
+            'all',
+            env.VERBOSE === 'true',
+            primero && primero.line !== undefined
+                ? {
+                      stage: 'typescript',
+                      message: primero.message,
+                      severity: 'error',
+                      loc: { line: primero.line, column: primero.column ?? 0 },
+                  }
+                : undefined,
+        );
+    }
+}
+
 export async function initCompileAll(): Promise<boolean> {
     try {
+        // -t: los workers de tipos arman el programa del proyecto mientras se buscan y preparan los archivos
+        if (env.typeCheck === 'true') {
+            const { warmUpTypeChecker } =
+                await import('./project-type-checker');
+            warmUpTypeChecker();
+        }
         // Inicializar el gestor de progreso desde el inicio
         const progressManager = ProgressManager.getInstance();
         progressManager.startProgress();
@@ -3250,7 +3285,12 @@ export async function initCompileAll(): Promise<boolean> {
         progressManager.updateProgress(
             `🚀 Iniciando compilación de ${fileCount} archivos...`,
         );
-        await compileWithConcurrencyLimit(filesToCompile, maxConcurrency); // Guardar cache al final
+        await compileWithConcurrencyLimit(filesToCompile, maxConcurrency);
+        if (env.typeCheck === 'true') {
+            progressManager.updateProgress('📘 Verificando tipos...');
+            await registrarErroresDeTipos();
+        }
+        // Guardar cache al final
         progressManager.updateProgress('💾 Guardando cache...');
         await saveCache();
 

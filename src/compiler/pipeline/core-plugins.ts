@@ -5,6 +5,8 @@ import { logger } from '../../servicios/logger';
 import { CompileWorkerPool } from '../compile-worker-pool';
 import { integrityValidator } from '../integrity-validator';
 
+import type { TypeCheckDiagnostic } from '../project-type-checker';
+
 import type {
     Plugin,
     StructuredError,
@@ -109,24 +111,37 @@ export function createCorePlugins(): Plugin[] {
     };
 
     // -t: tipos del archivo FUENTE (.vue/.ts/.js con checkJs) dentro del programa de todo el proyecto, como
-    // vue-tsc (templates y macros incluidos). Corre primero: con errores no se compila (fail-fast del driver).
+    // vue-tsc. El chequeo corre en un worker: se lanza al entrar el archivo y su resultado se recoge al final
+    // (core-typecheck-result), así compilar y revisar tipos van en paralelo. Con errores de tipos no se escribe.
+    const chequeos = new Map<string, Promise<TypeCheckDiagnostic[] | null>>();
     const typeCheckPlugin: Plugin = {
         name: 'core-typecheck',
         async onTransform(args: TransformArgs): Promise<TransformResult> {
-            if (env.typeCheck !== 'true') return {};
+            // --all revisa el proyecto completo una vez (initCompileAll), no archivo por archivo
+            if (env.typeCheck !== 'true' || env.isALL === 'true') return {};
             if (!['vue', 'ts', 'js'].includes(args.loader)) return {};
+            const { checkProjectFile } =
+                await import('../project-type-checker');
+            const chequeo = checkProjectFile(args.path);
+            // Si una etapa posterior falla, el resultado no se recoge: que no quede como rechazo sin manejar
+            chequeo.catch(() => {});
+            chequeos.set(args.path, chequeo);
+            return {};
+        },
+    };
+
+    const typeCheckResultPlugin: Plugin = {
+        name: 'core-typecheck-result',
+        async onTransform(args: TransformArgs): Promise<TransformResult> {
+            const chequeo = chequeos.get(args.path);
+            if (!chequeo) return {};
+            chequeos.delete(args.path);
             try {
-                const { checkProjectFile } =
-                    await import('../project-type-checker');
-                const diagnostics = checkProjectFile(args.path);
+                const diagnostics = await chequeo;
                 if (!diagnostics?.length) return {};
-                const { parseTypeScriptErrors, createUnifiedErrorMessage } =
+                const { cleanErrorsFromPlain, createUnifiedErrorMessage } =
                     await import('../typescript-error-parser');
-                const clean = parseTypeScriptErrors(
-                    diagnostics,
-                    args.path,
-                    args.contents,
-                );
+                const clean = cleanErrorsFromPlain(diagnostics, args.path);
                 return {
                     errors: [
                         withStageError(
@@ -325,6 +340,7 @@ export function createCorePlugins(): Plugin[] {
         tsPlugin,
         transformPlugin,
         minifyPlugin,
+        typeCheckResultPlugin,
         logPlugin,
     ];
 }

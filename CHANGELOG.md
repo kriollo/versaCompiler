@@ -5,6 +5,14 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.1.3] - 2026-12-10
+
+### ⚡ Rendimiento
+
+- **`-t` en un worker y en paralelo con la compilación.** El chequeo de tipos corría en el hilo principal y bloqueaba el pipeline; ahora lo hace `type-check-worker.cjs`. En `--all` se revisa el proyecto completo una sola vez, a la par de la compilación, y los errores van al mismo resumen; en `--watch` y con un archivo suelto sigue por archivo.
+- **Incremental entre corridas** (como `tsc --incremental`): el estado queda en `node_modules/.cache/versacompiler/` y solo se revisan los archivos afectados por lo que cambió. versaBOT (345 archivos): 14,8 s → 9,5 s sin caché y 5,4 s con caché (5,3 s sin `-t`).
+- Más workers no ayudan: cada uno vuelve a revisar los tipos compartidos (medido: 4 workers, 10,2 s con el doble de memoria).
+
 ## [3.1.2] - 2026-12-10
 
 ### 🐛 Correcciones
