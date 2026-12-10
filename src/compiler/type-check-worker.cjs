@@ -1,26 +1,31 @@
 /**
- * Worker del chequeo de tipos (-t), como vue-tsc: un programa de TypeScript con el tsconfig del proyecto donde los
- * .vue entran como archivos reales (@vue/language-core genera su código virtual y @volar/typescript devuelve los
- * errores con la posición del .vue). Corre en un hilo aparte para no bloquear la compilación.
+ * Worker del chequeo de tipos (-t), como vue-tsc, sobre TypeScript 7.1 (compilador nativo en Go, paquete
+ * `typescript7`). Los .vue los transforma @vue/content-mapper, el content mapper oficial de Vue: TypeScript los
+ * chequea como archivos propios y devuelve los errores con la posición del .vue.
  *
- * Incremental, como `tsc --incremental`: el estado queda en node_modules/.cache/versacompiler/ y en la corrida
- * siguiente solo se revisan los archivos afectados por lo que cambió (sin cambios: milisegundos).
- * - --all: `todo` revisa el programa completo apenas arranca (en paralelo con la compilación) y cada archivo se
- *   responde desde ese resultado.
- * - --watch / archivo suelto: se revisa archivo por archivo; el programa se reconstruye (reutilizando el anterior)
- *   solo cuando cambia algún archivo del proyecto.
- * Un archivo nuevo o fuera del `include` entra como raíz extra (como hace el editor).
+ * El tsconfig del proyecto no se toca: el worker escribe en node_modules/.cache/versacompiler/ un tsconfig que lo
+ * extiende y agrega el content mapper (y los archivos fuera del `include` que se revisaron, como hace el editor).
+ * TypeScript resuelve el mapper por nombre de paquete desde la carpeta de ese tsconfig, y el mapper busca ahí
+ * `typescript` 7.1: por eso la caché lleva symlinks a los paquetes de versaCompiler (con pnpm no se ven desde la
+ * raíz del proyecto, y `typescript` del proyecto puede ser la 6).
+ *
+ * - --all: `todo` revisa el programa completo apenas arranca (en paralelo con la compilación).
+ * - --watch / archivo suelto: se revisa archivo por archivo sobre un snapshot incremental de TypeScript.
  *
  * CommonJS con require: se copia tal cual a dist/ y funciona igual desde src (tsx, vitest).
  */
-const { createHash } = require('node:crypto');
-const { mkdirSync, statSync } = require('node:fs');
+const {
+    mkdirSync,
+    realpathSync,
+    statSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+} = require('node:fs');
 const path = require('node:path');
 const { parentPort, workerData } = require('node:worker_threads');
 
-const ts = require('typescript');
-const { proxyCreateProgram } = require('@volar/typescript');
-const vue = require('@vue/language-core');
+const { API, flattenDiagnosticMessage } = require('typescript7/sync');
 
 const port = parentPort;
 if (!port) {
@@ -28,6 +33,11 @@ if (!port) {
 }
 
 const cwd = workerData?.cwd ?? process.cwd();
+const cache = path.join(cwd, 'node_modules', '.cache', 'versacompiler');
+const wrapperPath = path.join(cache, 'tsconfig.typecheck.json');
+const ERROR = 1; // DiagnosticCategory.Error
+
+/** state: { api, configPath, configMtime, snapshot, project, extra, todos, configAvisada } */
 let state = null;
 
 const mtime = file => {
@@ -38,211 +48,175 @@ const mtime = file => {
     }
 };
 
-const versionDe = paquete => {
+const norm = file => path.resolve(cwd, file).replace(/\\/g, '/');
+
+/** Deja `cache/node_modules/<nombre>` apuntando al paquete `<paquete>` de versaCompiler. */
+function enlazar(nombre, paquete) {
+    const destino = path.dirname(require.resolve(`${paquete}/package.json`));
+    const link = path.join(cache, 'node_modules', nombre);
     try {
-        return require(`${paquete}/package.json`).version;
+        if (realpathSync(link) === realpathSync(destino)) return;
+        unlinkSync(link);
     } catch {
-        return '?';
+        // no existía o estaba roto
     }
-};
-
-function parseConfig(configPath) {
-    const { vueOptions } = vue.createParsedCommandLine(ts, ts.sys, configPath);
-    const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
-    if (error) {
-        throw new Error(
-            ts.flattenDiagnosticMessageText(error.messageText, '\n'),
-        );
-    }
-    const parsed = ts.parseJsonConfigFileContent(
-        config,
-        ts.sys,
-        path.dirname(configPath),
-        undefined,
-        configPath,
-        undefined,
-        vue.getAllExtensions(vueOptions).map(ext => ({
-            extension: ext.slice(1),
-            isMixedContent: true,
-            scriptKind: ts.ScriptKind.Deferred,
-        })),
-    );
-    const options = parsed.options;
-    // Opción interna que usa tsserver: admite los .vue como archivos raíz (sin ella, TS6054)
-    options.allowNonTsExtensions = true;
-    // Solo se verifica; el estado incremental es propio (el del proyecto puede ser de otra herramienta). Va con un
-    // hash de las herramientas de Vue y sus opciones: TypeScript ya descarta el estado si cambia su versión.
-    options.noEmit = true;
-    options.incremental = true;
-    const huella = createHash('sha256')
-        .update(
-            JSON.stringify([
-                versionDe('@vue/language-core'),
-                versionDe('@volar/typescript'),
-                vueOptions,
-            ]),
-        )
-        .digest('hex')
-        .slice(0, 12);
-    const cache = path.join(cwd, 'node_modules', '.cache', 'versacompiler');
-    options.tsBuildInfoFile = path.join(
-        cache,
-        `typecheck-${huella}.tsbuildinfo`,
-    );
-    return { parsed, vueOptions, cache };
+    mkdirSync(path.dirname(link), { recursive: true });
+    symlinkSync(destino, link, 'junction'); // junction: en Windows no pide permisos de administrador
 }
 
-function snapshot(program) {
-    const mtimes = new Map();
-    for (const sf of program.getSourceFiles()) {
-        if (!sf.fileName.includes('/node_modules/')) {
-            mtimes.set(sf.fileName, mtime(sf.fileName));
-        }
+function escribirWrapper(api, configPath, extra) {
+    const { config, error } = api.readConfigFile(configPath);
+    if (error) throw new Error(flattenDiagnosticMessage(error, '\n'));
+    const raw = config ?? {};
+    // Solo se chequea (nunca se emite): sin outDir. Con outDir, TS 7.1 RC + el mapper reportan TS18125 en cada .vue
+    // ("module format does not match declaration output") cuando outDir ya tiene salida compilada.
+    const wrapper = { extends: configPath, compilerOptions: { outDir: null } };
+    // `files` en el tsconfig que extiende no borra el `include` heredado; sin include, el default es todo el proyecto
+    if (extra.size) {
+        wrapper.files = [...extra];
+        if (!raw.include && !raw.files) wrapper.include = [`${cwd}/**/*`];
     }
-    return mtimes;
+    // Si el proyecto ya declara sus content mappers, se heredan tal cual
+    if (!raw.contentMappers) {
+        // El mapper no lee `vueCompilerOptions`: van en sus `options`. `strictTemplates` se eliminó en la v4 (el
+        // template sigue la configuración de TypeScript) y dejarlo es un error que deja el proyecto sin revisar.
+        const { strictTemplates: _, ...options } = raw.vueCompilerOptions ?? {};
+        wrapper.contentMappers = [
+            {
+                package: '@vue/content-mapper',
+                extensions: ['.vue'],
+                options,
+            },
+        ];
+    }
+    mkdirSync(cache, { recursive: true });
+    enlazar('typescript', 'typescript7');
+    enlazar('@vue/content-mapper', '@vue/content-mapper');
+    writeFileSync(wrapperPath, JSON.stringify(wrapper, null, 2));
 }
 
-function leerEstadoAnterior(options) {
-    try {
-        return ts.readBuilderProgram(options, {
-            useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
-            getCurrentDirectory: () => cwd,
-            readFile: ts.sys.readFile,
-        });
-    } catch {
-        return undefined; // estado corrupto o de otra versión: se revisa todo
-    }
-}
-
-function build(configPath, old, extra = old?.extra ?? new Set()) {
-    const { parsed, vueOptions, cache } = parseConfig(configPath);
-    const createProgram =
-        old?.createProgram ??
-        proxyCreateProgram(ts, ts.createProgram, (tsInstance, options) => ({
-            languagePlugins: [
-                vue.createVueLanguagePlugin(
-                    tsInstance,
-                    options.options,
-                    vueOptions,
-                    id => id,
-                ),
-            ],
-        }));
-    // Host incremental: cada archivo con su versión (hash), que es lo que el builder compara entre corridas
-    const host = ts.createIncrementalCompilerHost(parsed.options);
-    const program = createProgram({
-        rootNames: [...new Set([...parsed.fileNames, ...extra])],
-        options: parsed.options,
-        host,
-        oldProgram: old?.program,
-    });
-    const builder = ts.createEmitAndSemanticDiagnosticsBuilderProgram(
-        program,
-        host,
-        old?.builder ?? leerEstadoAnterior(parsed.options),
-    );
+function abrir(configPath, extra = new Set()) {
+    // Una raíz extra que ya no existe sería TS6053 en el `files` del envoltorio
+    extra = new Set([...extra].filter(f => mtime(f) >= 0));
+    const api = new API({ cwd, runExternalCode: true });
+    escribirWrapper(api, configPath, extra);
+    const snapshot = api.createSnapshot({ openProjects: [wrapperPath] });
     return {
+        api,
         configPath,
         configMtime: mtime(configPath),
-        createProgram,
-        program,
-        builder,
-        cache,
-        mtimes: snapshot(program),
+        snapshot,
+        project: snapshot.getConfiguredProject(wrapperPath),
         extra,
         todos: null,
     };
 }
 
-/** Guarda el estado incremental (con noEmit solo se escribe el .tsbuildinfo). */
-function guardar(s) {
+function cerrar(s) {
     try {
-        mkdirSync(s.cache, { recursive: true });
-        s.builder.emit();
+        s.api.close();
     } catch {
-        // sin caché la próxima corrida revisa todo; no es un error del proyecto
+        // el proceso de TypeScript ya terminó
     }
 }
 
-function cambiado(s) {
-    if (mtime(s.configPath) !== s.configMtime) return true;
-    for (const [file, prev] of s.mtimes) {
-        if (mtime(file) !== prev) return true;
-    }
-    return false;
+/** Nuevo snapshot sobre el anterior (TypeScript reutiliza lo que no cambió). */
+function actualizar(s, fileNotifications) {
+    const snapshot = s.snapshot.update({
+        fileNotifications,
+        ensurePrograms: true, // sin esto las notificaciones solo marcan el proyecto como sucio
+    });
+    s.snapshot.dispose?.();
+    s.snapshot = snapshot;
+    s.project = snapshot.getConfiguredProject(wrapperPath);
+    s.todos = null;
 }
 
 function getState() {
-    const configPath = path.join(cwd, 'tsconfig.json').replace(/\\/g, '/');
+    const configPath = norm('tsconfig.json');
     if (mtime(configPath) < 0) return null;
-    if (!state || state.configPath !== configPath) {
-        state = build(configPath);
-    } else if (cambiado(state)) {
-        // tsconfig cambiado: opciones nuevas (y plugin de Vue nuevo); si no, se reutiliza el programa anterior
-        state = build(
-            configPath,
-            mtime(configPath) === state.configMtime ? state : undefined,
-        );
+    if (state && mtime(configPath) !== state.configMtime) {
+        // tsconfig cambiado: opciones nuevas, se abre de cero
+        cerrar(state);
+        state = null;
     }
+    state ??= abrir(configPath);
     return state;
 }
 
 function serializar(d) {
-    const pos =
-        d.file && d.start !== undefined
-            ? d.file.getLineAndCharacterOfPosition(d.start)
-            : undefined;
     return {
         code: d.code,
-        message: ts.flattenDiagnosticMessageText(d.messageText, '\n'),
-        line: pos ? pos.line + 1 : undefined,
-        column: pos ? pos.character + 1 : undefined,
+        message: flattenDiagnosticMessage(d, '\n'),
+        line: d.startPosition ? d.startPosition.line + 1 : undefined,
+        column: d.startPosition ? d.startPosition.character + 1 : undefined,
     };
 }
 
-const esError = d => d.category === ts.DiagnosticCategory.Error;
+function errores(program, file) {
+    return [
+        ...program.getSyntacticDiagnostics(file),
+        ...program.getSemanticDiagnostics(file),
+    ].filter(d => d.category === ERROR);
+}
 
-/** Revisa el programa completo (incremental) y deja los errores por archivo para responder cada consulta. */
+/**
+ * Errores de configuración (opciones que TS 7 eliminó, opciones del mapper…), una sola vez por proyecto abierto: van
+ * como errores del tsconfig.json sin cortar el chequeo de los archivos.
+ */
+function erroresDeConfig(s) {
+    if (s.configAvisada) return [];
+    s.configAvisada = true;
+    const rel = path.relative(cwd, s.configPath);
+    return s.project.program
+        .getProgramDiagnostics()
+        .filter(d => d.category === ERROR)
+        .map(d => ({
+            code: d.code,
+            message: `${rel}: ${flattenDiagnosticMessage(d, '\n')}`,
+        }));
+}
+
+/** Revisa el programa completo y deja los errores por archivo para responder cada consulta. */
 function revisarTodo() {
     const s = getState();
     if (!s) return null;
     const todos = new Map();
-    for (const d of [
-        ...s.builder.getSyntacticDiagnostics(),
-        ...s.builder.getSemanticDiagnostics(),
-    ]) {
-        if (!esError(d) || !d.file) continue;
-        const lista = todos.get(d.file.fileName) ?? [];
+    const config = erroresDeConfig(s);
+    if (config.length) todos.set(s.configPath, config);
+    for (const d of errores(s.project.program)) {
+        if (!d.fileName) continue;
+        const lista = todos.get(d.fileName) ?? [];
         lista.push(serializar(d));
-        todos.set(d.file.fileName, lista);
+        todos.set(d.fileName, lista);
     }
     s.todos = todos;
-    guardar(s);
     return [...todos];
 }
 
 /** Errores de tipos de `fileName`, serializables (línea y columna 1-indexed del archivo fuente). null sin tsconfig. */
 function check(fileName) {
-    let s = getState();
+    const s = getState();
     if (!s) return null;
-    const file = path.resolve(cwd, fileName).replace(/\\/g, '/');
-    let sourceFile = s.program.getSourceFile(file);
-    if (!sourceFile) {
-        // Archivo nuevo o fuera del include: entra como raíz y se rearma el programa (reutilizando el anterior)
-        state = build(s.configPath, s, new Set([...s.extra, file]));
-        s = state;
-        sourceFile = s.program.getSourceFile(file);
+    const file = norm(fileName);
+    if (s.todos && s.project.program.getSourceFile(file)) {
+        return s.todos.get(file) ?? [];
     }
-    if (!sourceFile) return null;
-    if (s.todos) return s.todos.get(sourceFile.fileName) ?? [];
-    const errores = [
-        ...s.builder.getSyntacticDiagnostics(sourceFile),
-        ...s.builder.getSemanticDiagnostics(sourceFile),
-    ]
-        .filter(esError)
-        .map(serializar);
-    guardar(s);
-    return errores;
+    // Se revisa porque cambió (watch): TypeScript relee lo invalidado y reutiliza el resto del programa.
+    // ponytail: invalidateAll relee todo el proyecto en cada cambio; pasar los archivos exactos desde el watcher si
+    // se nota en proyectos grandes.
+    actualizar(s, { invalidateAll: true });
+    if (!s.project.program.getSourceFile(file)) {
+        // Archivo nuevo o fuera del include: entra como raíz extra
+        // (el tsconfig envoltorio cambia y, con content mappers, el snapshot no lo relee: se abre de cero)
+        cerrar(s);
+        state = abrir(s.configPath, new Set([...s.extra, file]));
+    }
+    if (!state.project.program.getSourceFile(file)) return null;
+    return [
+        ...erroresDeConfig(state),
+        ...errores(state.project.program, file).map(serializar),
+    ];
 }
 
 port.on('message', ({ id, type, file }) => {

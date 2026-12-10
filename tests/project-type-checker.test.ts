@@ -100,13 +100,18 @@ describe('project-type-checker (-t como vue-tsc)', () => {
         expect(await codes('otro/fuera.ts')).toEqual([2322]);
     });
 
-    it('incremental: guarda el estado y un error se sigue reportando en la corrida siguiente', async () => {
+    it('deja el tsconfig envoltorio en la caché y un error se sigue reportando en la corrida siguiente', async () => {
         write('src/ConError.ts', 'export const x: number = "no";\n');
         expect(await codes('src/ConError.ts')).toEqual([2322]);
         expect(
-            existsSync(path.join(dir, 'node_modules/.cache/versacompiler')),
+            existsSync(
+                path.join(
+                    dir,
+                    'node_modules/.cache/versacompiler/tsconfig.typecheck.json',
+                ),
+            ),
         ).toBe(true);
-        await resetProjectTypeChecker(); // otra corrida: el worker arranca desde el .tsbuildinfo
+        await resetProjectTypeChecker(); // otra corrida: worker y proceso de TypeScript nuevos
         expect(await codes('src/ConError.ts')).toEqual([2322]);
     });
 

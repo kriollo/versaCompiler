@@ -5,6 +5,25 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.2.0-beta.0] - 2026-12-10
+
+Pre-release (dist-tag `next`): depende de TypeScript 7.1 RC y de `@vue/content-mapper` alpha.
+
+### ⚠️ Cambio importante
+
+- **`-t` sobre TypeScript 7.1 (compilador nativo en Go) y `@vue/content-mapper`**, el content mapper oficial de Vue que reemplaza a `@vue/language-core` + `@volar/typescript`. TypeScript chequea los `.vue` como archivos propios (templates y macros incluidos) y devuelve los errores con la posición del `.vue`. TS 7.1 va como `typescript7` (alias de `typescript@7.1.1-rc`): `typescript` sigue en 6.x para transpilar y para typescript-eslint.
+- **El `tsconfig.json` del proyecto no se toca:** el chequeo usa `node_modules/.cache/versacompiler/tsconfig.typecheck.json`, que lo extiende y agrega el content mapper. Si el proyecto ya declara `contentMappers`, se usan los suyos.
+- **`vueCompilerOptions` pasa a las `options` del mapper.** `strictTemplates` se descarta (se eliminó en la v4: el template sigue la configuración de TypeScript). Las opciones que la v4 cambió se reportan como error del `tsconfig.json` sin cortar el chequeo; por ejemplo, `fallthroughAttributes` ahora se declara por componente con `<!-- @fallthroughAttributes true -->`.
+- **Opciones que TypeScript 7 eliminó** (como `baseUrl`) también se reportan como error del `tsconfig.json`.
+
+### ⚡ Rendimiento
+
+- versaBOT, proyecto completo sin caché: 9,3 s → 4,5 s. Con caché: 3,7 s → 3,9 s, porque el estado incremental entre corridas (`.tsbuildinfo`) todavía no existe en la API de TS 7.1. En `--watch`, cada archivo se revisa en ~40 ms sobre un snapshot incremental.
+
+### 🐛 Correcciones
+
+- Los scripts `typecheck` y `build:types` llaman a la `tsc` 6 de forma explícita: con dos paquetes de TypeScript, `node_modules/.bin/tsc` podía quedar apuntando a la 7.
+
 ## [3.1.3] - 2026-12-10
 
 ### ⚡ Rendimiento
