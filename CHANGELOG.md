@@ -16,6 +16,11 @@ Pre-release (dist-tag `next`): depende de TypeScript 7.1 RC y de `@vue/content-m
 - **`vueCompilerOptions` pasa a las `options` del mapper.** `strictTemplates` se descarta (se eliminó en la v4: el template sigue la configuración de TypeScript). Las opciones que la v4 cambió se reportan como error del `tsconfig.json` sin cortar el chequeo; por ejemplo, `fallthroughAttributes` ahora se declara por componente con `<!-- @fallthroughAttributes true -->`.
 - **Opciones que TypeScript 7 eliminó** (como `baseUrl`) también se reportan como error del `tsconfig.json`.
 
+### ✨ `--ci` valida la compilación `.vue` → JS y `.ts` → JS
+
+- Antes solo se validaban los transforms y la minificación (JS contra JS). Ahora cada `.vue` y cada `.ts` se compara contra su fuente apenas queda en JS: la salida tiene que parsear como JavaScript (sin sintaxis TS sobrante), no puede quedar vacía salvo en un archivo solo de tipos, y debe conservar todos los exports de runtime de la fuente. Un `.vue` además tiene que exportar el componente (`export default`).
+- Los exports se leen con el AST de oxc en vez de regex: cuentan `export enum` y los patrones `export const { a, b }`, se ignora lo que es solo de tipos (`export type`, `export { type A }`, `export { UnaInterface }`) y se compara el nombre público, que el minificador no cambia.
+
 ### ⚡ Rendimiento
 
 - versaBOT, proyecto completo sin caché: 9,3 s → 4,5 s. Con caché: 3,7 s → 3,9 s, porque el estado incremental entre corridas (`.tsbuildinfo`) todavía no existe en la API de TS 7.1. En `--watch`, cada archivo se revisa en ~40 ms sobre un snapshot incremental.
@@ -23,6 +28,8 @@ Pre-release (dist-tag `next`): depende de TypeScript 7.1 RC y de `@vue/content-m
 ### 🐛 Correcciones
 
 - Los scripts `typecheck` y `build:types` llaman a la `tsc` 6 de forma explícita: con dos paquetes de TypeScript, `node_modules/.bin/tsc` podía quedar apuntando a la 7.
+- **`--ci` ya no falla con código válido.** El chequeo de estructura contaba paréntesis/llaves con un escáner a mano que se perdía con templates anidados dentro de `${ }` (el `/` de `</pre>` abría un regex falso): «Estructura de código inválida» en `devUtils.ts`, `login.ts`, `modulesForm.vue`… de todos los proyectos. Ahora es un solo parseo con oxc-parser, que también sirve como chequeo de sintaxis.
+- **`--ci` acepta archivos solo de tipos** (`types.ts` con interfaces y `export type`): compilan a nada y se reportaban como «Código procesado está vacío». La salida vacía solo es error si el original tiene código de runtime.
 
 ## [3.1.3] - 2026-12-10
 

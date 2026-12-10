@@ -2,6 +2,34 @@ import { parseSync } from 'oxc-parser';
 
 import { logger } from '../servicios/logger';
 
+/** true si el nodo de nivel superior es solo de tipos: TS lo elimina al compilar. */
+function esSoloTipos(n: any): boolean {
+    return (
+        n.type === 'EmptyStatement' ||
+        n.type === 'TSTypeAliasDeclaration' ||
+        n.type === 'TSInterfaceDeclaration' ||
+        n.declare === true ||
+        n.importKind === 'type' ||
+        n.exportKind === 'type' ||
+        (n.type === 'ExportNamedDeclaration' &&
+            (n.declaration
+                ? esSoloTipos(n.declaration)
+                : !n.specifiers.length && !n.source))
+    );
+}
+
+/** Nombres ligados por un patrón (`const { a, b: [c] } = …` → a, c). */
+function identificadores(p: any): string[] {
+    if (!p) return [];
+    if (p.type === 'Identifier') return [p.name];
+    if (p.type === 'ObjectPattern')
+        return p.properties.flatMap((x: any) => identificadores(x.value ?? x.argument));
+    if (p.type === 'ArrayPattern') return p.elements.flatMap(identificadores);
+    if (p.type === 'AssignmentPattern') return identificadores(p.left);
+    if (p.type === 'RestElement') return identificadores(p.argument);
+    return [];
+}
+
 /**
  * Resultado de validación de integridad del código
  */
@@ -29,6 +57,7 @@ export interface ValidationOptions {
     skipSyntaxCheck?: boolean; // Omitir validación de sintaxis (para optimizar)
     verbose?: boolean; // Logging detallado
     throwOnError?: boolean; // Lanzar error vs. solo retornar invalid
+    requireDefaultExport?: boolean; // La salida debe tener `export default` (un .vue compilado es el componente)
 }
 
 /**
@@ -117,7 +146,7 @@ export class IntegrityValidator {
         const errors: string[] = [];
 
         // Check 1: Size (más rápido, ~0.1ms)
-        const sizeOk = this.checkSize(processed);
+        const sizeOk = this.checkSize(original, processed);
         if (!sizeOk) {
             errors.push('Código procesado está vacío o demasiado pequeño');
             // Early return - no tiene sentido continuar
@@ -139,8 +168,11 @@ export class IntegrityValidator {
             return result;
         }
 
-        // Check 2: Structure (~1ms)
-        const structureOk = this.checkStructure(processed);
+        // Check 2: Structure (~3ms). Un solo parseo con oxc-parser: un escáner a mano de
+        // paréntesis/llaves daba falsos positivos (templates anidados en `${ }`, regex…) y
+        // cualquier desbalance real ya es un error de sintaxis.
+        const parseOk = this.checkSyntax(processed);
+        const structureOk = parseOk;
         if (!structureOk) {
             errors.push(
                 'Estructura de código inválida (paréntesis/llaves/corchetes desbalanceados)',
@@ -148,28 +180,23 @@ export class IntegrityValidator {
         }
 
         // Check 3: Exports (~1ms)
-        const exportsOk = this.checkExports(original, processed);
+        let exportsOk = this.checkExports(original, processed);
         if (!exportsOk) {
             errors.push(
                 'Exports fueron eliminados o modificados incorrectamente',
             );
+        } else if (
+            options.requireDefaultExport &&
+            !this.extractExports(processed).includes('default')
+        ) {
+            exportsOk = false;
+            errors.push('Falta el export default del componente');
         }
 
-        // Check 4: Syntax (~3ms) - solo si otros checks pasaron y no está skippeado
-        let syntaxOk = true;
-        if (options?.skipSyntaxCheck) {
-            // Si se salta el check de sintaxis, asumir que es válido
-            syntaxOk = true;
-        } else if (structureOk && exportsOk) {
-            // Solo validar sintaxis si estructura y exports pasaron
-            syntaxOk = this.checkSyntax(processed);
-            if (!syntaxOk) {
-                errors.push('Código procesado contiene errores de sintaxis');
-            }
-        } else {
-            // Si otros checks fallaron, no ejecutar syntax check (optimización)
-            // pero mantener syntaxOk = true para no agregar más errores
-            syntaxOk = true;
+        // Check 4: Syntax - reutiliza el parseo del check 2; skipSyntaxCheck lo da por válido
+        const syntaxOk = options?.skipSyntaxCheck === true || parseOk;
+        if (!syntaxOk) {
+            errors.push('Código procesado contiene errores de sintaxis');
         }
 
         const valid = errors.length === 0;
@@ -199,294 +226,23 @@ export class IntegrityValidator {
     /**
      * Check 1: Verificar que el código no esté vacío
      */
-    private checkSize(code: string): boolean {
-        // Solo verifica que no esté vacío o sea puro whitespace. Un umbral
-        // arbitrario (ej. >= 10 caracteres) rechazaba salidas minificadas
-        // legítimamente cortas, ej. "export{};" (9 chars) para un archivo
-        // de solo tipos. La validez sintáctica real la verifica checkSyntax
-        // (Check 4) con oxc-parser, no la longitud del string.
-        return code.trim().length > 0;
+    private checkSize(original: string, code: string): boolean {
+        // Un archivo solo de tipos (interfaces, `export type`, `export {}`) queda vacío al
+        // compilarse: eso no es pérdida de código.
+        // Sin umbral de longitud: "export{};" (9 chars) es una salida válida. La validez real la
+        // verifica checkSyntax con oxc-parser.
+        return code.trim().length > 0 || !this.hasRuntimeCode(original);
     }
 
-    /**
-     * Check 2: Verificar estructura básica del código
-     */
-    private checkStructure(code: string): boolean {
-        // Verificar paréntesis, llaves y corchetes balanceados
-        const counters = {
-            '(': 0,
-            '[': 0,
-            '{': 0,
-        };
-
-        let inString = false;
-        let inTemplate = false;
-        let inTemplateInterpolation = false; // Dentro de ${ } en template literal
-        let templateBraceDepth = 0; // Para trackear nested braces en interpolación
-        let inComment = false;
-        let inMultilineComment = false;
-        let inRegex = false; // Dentro de regex literal /pattern/flags
-        let inRegexCharClass = false; // Dentro de [...] de un regex (el '/' ahí no cierra el regex)
-        let stringChar = '';
-        let escapeNext = false;
-        let prevNonWhitespaceChar = ''; // Para detectar contexto de regex
-
-        for (let i = 0; i < code.length;) {
-            const char = code[i];
-            const nextChar = i < code.length - 1 ? code[i + 1] : '';
-
-            // Manejar escape (en strings, templates y regex)
-            if (escapeNext) {
-                escapeNext = false;
-                i++;
-                continue;
-            }
-            if (char === '\\' && (inString || inTemplate || inRegex)) {
-                escapeNext = true;
-                i++;
-                continue;
-            }
-
-            // Detectar regex literals (antes de comentarios, porque ambos usan /)
-            // También válido dentro de interpolaciones de template (`${ /re/ }`),
-            // que son código JS normal, no texto literal del template.
-            if (
-                !inString &&
-                (!inTemplate || inTemplateInterpolation) &&
-                !inComment &&
-                !inMultilineComment &&
-                !inRegex &&
-                char === '/' &&
-                nextChar !== '/' &&
-                nextChar !== '*'
-            ) {
-                // Contexto donde se espera regex (no división): después de un operador o puntuación que
-                // abre una expresión (incluye => < > * % ^ ~), o de una palabra clave que precede a una
-                // expresión (return /re/, case /re/…). Tras un identificador, número, ) o ] es división.
-                const regexContext = /[=([,;:!&|?+\-{<>*%^~]$/;
-                const palabraPrevia =
-                    /(?:^|[^\w$.])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)\s*$/;
-                if (
-                    regexContext.test(prevNonWhitespaceChar) ||
-                    palabraPrevia.test(code.slice(Math.max(0, i - 12), i))
-                ) {
-                    inRegex = true;
-                    inRegexCharClass = false;
-                    i++;
-                    continue;
-                }
-            }
-
-            // Detectar fin de regex literal (un '/' dentro de una character
-            // class [...] es literal, no cierra el regex: /[/\\]/ es válido)
-            if (inRegex && char === '/' && !inRegexCharClass) {
-                inRegex = false;
-                // Skip flags como g, i, m, s, u, y
-                let j = i + 1;
-                while (j < code.length) {
-                    const flag = code[j];
-                    if (flag && /[gimsuvy]/.test(flag)) {
-                        j++;
-                    } else {
-                        break;
-                    }
-                }
-                i = j;
-                continue;
-            }
-
-            // Trackear entrada/salida de character class [...] dentro del regex,
-            // y skip del resto del contenido dentro de regex
-            if (inRegex) {
-                if (char === '[' && !inRegexCharClass) {
-                    inRegexCharClass = true;
-                } else if (char === ']' && inRegexCharClass) {
-                    inRegexCharClass = false;
-                }
-                i++;
-                continue;
-            }
-
-            // Detectar inicio de comentario de línea
-            if (
-                char === '/' &&
-                nextChar === '/' &&
-                !inString &&
-                !inTemplate &&
-                !inMultilineComment
-            ) {
-                inComment = true;
-                i += 2; // Skip // completamente
-                continue;
-            }
-
-            // Detectar fin de comentario de línea
-            if (inComment && (char === '\n' || char === '\r')) {
-                inComment = false;
-                i++;
-                continue;
-            }
-
-            // Detectar inicio de comentario multilínea
-            if (
-                char === '/' &&
-                nextChar === '*' &&
-                !inString &&
-                !inTemplate &&
-                !inComment
-            ) {
-                inMultilineComment = true;
-                i += 2; // Skip /* completamente
-                continue;
-            }
-
-            // Detectar fin de comentario multilínea
-            if (inMultilineComment && char === '*' && nextChar === '/') {
-                inMultilineComment = false;
-                i += 2; // Skip */ completamente
-                continue;
-            }
-
-            // Skip caracteres dentro de comentarios
-            if (inComment || inMultilineComment) {
-                i++;
-                continue;
-            }
-
-            // Detectar strings (incluyendo dentro de interpolaciones de template)
-            if (char === '"' || char === "'") {
-                // Las comillas funcionan normalmente FUERA de templates O DENTRO de interpolaciones
-                if (!inTemplate || inTemplateInterpolation) {
-                    if (!inString) {
-                        inString = true;
-                        stringChar = char;
-                    } else if (char === stringChar) {
-                        inString = false;
-                        stringChar = '';
-                    }
-                }
-                i++;
-                continue;
-            }
-
-            // Detectar template literals (solo fuera de regex)
-            if (!inString && !inRegex && char === '`') {
-                if (inTemplate && !inTemplateInterpolation) {
-                    // Salir de template
-                    inTemplate = false;
-                } else if (!inTemplate) {
-                    // Entrar a template
-                    inTemplate = true;
-                    inTemplateInterpolation = false;
-                    templateBraceDepth = 0;
-                }
-                i++;
-                continue;
-            }
-
-            // Detectar inicio de interpolación en template literal: ${
-            if (
-                inTemplate &&
-                !inTemplateInterpolation &&
-                char === '$' &&
-                nextChar === '{'
-            ) {
-                inTemplateInterpolation = true;
-                templateBraceDepth = 0;
-                // Contexto "recién abierto": permite que un regex literal
-                // válido al inicio de la interpolación (ej. `${/re/.test(x)}`)
-                // se detecte, en vez de arrastrar el char previo al template.
-                prevNonWhitespaceChar = '{';
-                i += 2; // Skip ${ completamente
-                continue;
-            }
-
-            // Dentro de interpolación de template, contar brackets
-            if (inTemplateInterpolation) {
-                if (char === '{') {
-                    templateBraceDepth++;
-                    counters['{']++;
-                } else if (char === '}') {
-                    if (templateBraceDepth === 0) {
-                        // Este } cierra la interpolación
-                        inTemplateInterpolation = false;
-                    } else {
-                        templateBraceDepth--;
-                        counters['{']--;
-                    }
-                } else if (char === '(') {
-                    counters['(']++;
-                } else if (char === ')') {
-                    counters['(']--;
-                } else if (char === '[') {
-                    counters['[']++;
-                } else if (char === ']') {
-                    counters['[']--;
-                }
-
-                // Early return si algún contador se vuelve negativo
-                if (
-                    counters['('] < 0 ||
-                    counters['['] < 0 ||
-                    counters['{'] < 0
-                ) {
-                    return false;
-                }
-
-                // Track prev non-whitespace char (el contenido de una
-                // interpolación es código JS real: la detección de regex de
-                // arriba también depende de esto dentro de `${ }`)
-                if (
-                    char &&
-                    char !== ' ' &&
-                    char !== '\t' &&
-                    char !== '\n' &&
-                    char !== '\r'
-                ) {
-                    prevNonWhitespaceChar = char;
-                }
-
-                i++;
-                continue;
-            }
-
-            // Skip contenido dentro de strings o templates (pero no interpolaciones)
-            if (inString || inTemplate) {
-                i++;
-                continue;
-            }
-
-            // Solo contar brackets fuera de strings/templates/comentarios
-            if (char === '(') counters['(']++;
-            else if (char === ')') counters['(']--;
-            else if (char === '[') counters['[']++;
-            else if (char === ']') counters['[']--;
-            else if (char === '{') counters['{']++;
-            else if (char === '}') counters['{']--;
-
-            // Early return si algún contador se vuelve negativo
-            if (counters['('] < 0 || counters['['] < 0 || counters['{'] < 0) {
-                return false;
-            }
-
-            // Track prev non-whitespace char para contexto de regex
-            if (
-                char &&
-                char !== ' ' &&
-                char !== '\t' &&
-                char !== '\n' &&
-                char !== '\r'
-            ) {
-                prevNonWhitespaceChar = char;
-            }
-
-            i++;
+    /** true si `code` (JS o TS) tiene algo que sobreviva a la compilación, además de tipos. */
+    private hasRuntimeCode(code: string): boolean {
+        let body;
+        try {
+            body = parseSync('integrity-check.ts', code, { sourceType: 'module' }).program.body;
+        } catch {
+            return true;
         }
-
-        // Verificar que todos estén balanceados
-        return (
-            counters['('] === 0 && counters['['] === 0 && counters['{'] === 0
-        );
+        return !body.every(esSoloTipos);
     }
 
     /**
@@ -512,49 +268,45 @@ export class IntegrityValidator {
     }
 
     /**
-     * Extraer exports de código JavaScript/TypeScript
+     * Nombres exportados en runtime (el nombre público, no el local: un minificador renombra
+     * `export { a as b }` a `export { t as b }`). Se parsea como TS (superconjunto de JS) y se
+     * ignora lo que es solo de tipos, que TS elimina al compilar.
      */
     private extractExports(code: string): string[] {
+        let body: any[];
+        try {
+            body = parseSync('integrity-check.ts', code, { sourceType: 'module' }).program.body;
+        } catch {
+            return [];
+        }
+        // `export { A }` de una interface/type local también desaparece al compilar
+        const tiposLocales = new Set<string>();
+        for (const n of body) {
+            const d = n.type === 'ExportNamedDeclaration' ? n.declaration : n;
+            if (d?.id?.name && esSoloTipos(d)) tiposLocales.add(d.id.name);
+        }
+        const nombre = (x: any): string => x?.name ?? String(x?.value);
         const exports: string[] = [];
-
-        // export default
-        if (/export\s+default\s/.test(code)) {
-            exports.push('default');
-        }
-
-        // export { a, b, c }
-        const namedExportsMatches = code.matchAll(
-            /export\s*\{\s*([^}]+)\s*\}/g,
-        );
-        for (const match of namedExportsMatches) {
-            if (match[1]) {
-                const names = match[1]
-                    .split(',')
-                    .map(n => {
-                        const parts = n.trim().split(/\s+as\s+/);
-                        return parts[0]?.trim() || '';
-                    })
-                    .filter(n => n);
-                exports.push(...names);
+        for (const n of body) {
+            if (n.exportKind === 'type') continue;
+            if (n.type === 'ExportDefaultDeclaration') exports.push('default');
+            else if (n.type === 'ExportAllDeclaration')
+                exports.push(n.exported ? nombre(n.exported) : '*');
+            else if (n.type === 'ExportNamedDeclaration') {
+                const d = n.declaration;
+                if (d && !esSoloTipos(d)) {
+                    if (d.type === 'VariableDeclaration')
+                        for (const v of d.declarations) exports.push(...identificadores(v.id));
+                    else if (d.id) exports.push(d.id.name);
+                }
+                for (const sp of n.specifiers ?? []) {
+                    if (sp.exportKind === 'type') continue;
+                    if (!n.source && tiposLocales.has(nombre(sp.local))) continue;
+                    exports.push(nombre(sp.exported));
+                }
             }
         }
-
-        // export const/let/var/function/class
-        const directExportsMatches = code.matchAll(
-            /export\s+(?:const|let|var|function|class|async\s+function)\s+(\w+)/g,
-        );
-        for (const match of directExportsMatches) {
-            if (match[1]) {
-                exports.push(match[1]);
-            }
-        }
-
-        // export * from
-        if (/export\s+\*\s+from/.test(code)) {
-            exports.push('*');
-        }
-
-        return [...new Set(exports)]; // Deduplicar
+        return [...new Set(exports)];
     }
 
     /**

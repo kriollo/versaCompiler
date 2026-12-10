@@ -56,6 +56,20 @@ describe('IntegrityValidator', () => {
             expect(result.checks.size).toBe(true);
         });
 
+        it('acepta salida vacía si el original solo tiene tipos', () => {
+            // Bug real (--ci): types.ts con interfaces y `export type` compila a nada.
+            const original =
+                "import type { A } from './a';\nexport type Id = number;\nexport interface X { id: Id }\nexport {};";
+            const result = integrityValidator.validate(
+                original,
+                '',
+                'test:types-only',
+                { throwOnError: false },
+            );
+
+            expect(result.valid).toBe(true);
+        });
+
         it('acepta código válido de tamaño suficiente', () => {
             const code = 'const x = 1; export default x;';
             const result = integrityValidator.validate(
@@ -247,6 +261,21 @@ describe('IntegrityValidator', () => {
             expect(result.checks.structure).toBe(true);
         });
 
+        it('acepta un template literal anidado dentro de una interpolación', () => {
+            // Bug real (--ci en devUtils.ts de versaWYS), reducido al mínimo que el escáner a mano
+            // rechazaba: el '/' de un template anidado en `${ }` abría un regex falso.
+            const code =
+                "/**/c=()=>{r instanceof r?e:''\n(''`${c?`/`:''}`).e('')}\ns=()=>{``.e('','')\nif(E){(''``)}if(r){('')}if(('')){}//\n}\nexport{}";
+            const result = integrityValidator.validate(
+                code,
+                code,
+                'test:nested-template',
+                { throwOnError: false, skipSyntaxCheck: true },
+            );
+
+            expect(result.valid).toBe(true);
+        });
+
         it('no confunde una división dentro de una interpolación con un regex', () => {
             // Bug real: el carácter previo a un template (ej. el '(' de una
             // llamada a función) quedaba "pegado" como contexto al entrar en
@@ -262,6 +291,69 @@ describe('IntegrityValidator', () => {
             );
 
             expect(result.checks.structure).toBe(true);
+        });
+    });
+
+    describe('compilación TS/Vue → JS (--ci)', () => {
+        const ts = [
+            "import type { Ref } from 'vue';",
+            'export interface Item { id: number }',
+            'export type Id = number;',
+            'export enum Estado { Activo, Inactivo }',
+            'interface Local { x: 1 }',
+            'const valor = 1;',
+            'export { valor as publico, type Local };',
+            'export { Local as AliasDeTipo };',
+            'export const { a, b: [c] } = { a: 1, b: [2] };',
+            'export default function f(r: Ref<Item>) { return r; }',
+        ].join('\n');
+        const js =
+            'var Estado;(function(e){e[e.Activo=0]="Activo";e[e.Inactivo=1]="Inactivo"})(Estado||={});' +
+            'const t=1;const{a,b:[c]}={a:1,b:[2]};export default function f(r){return r}' +
+            'export{Estado,t as publico,a,c};';
+
+        it('acepta TS compilado: ignora tipos y compara nombres públicos', () => {
+            const result = integrityValidator.validate(ts, js, 'ts:ok', {
+                throwOnError: false,
+            });
+            expect(result.errors).toEqual([]);
+        });
+
+        it('rechaza un export de runtime perdido (enum)', () => {
+            const sinEnum = js.replace('export{Estado,', 'export{');
+            const result = integrityValidator.validate(ts, sinEnum, 'ts:enum', {
+                throwOnError: false,
+            });
+            expect(result.checks.exports).toBe(false);
+        });
+
+        it('rechaza sintaxis TS que quedó en la salida', () => {
+            const result = integrityValidator.validate(
+                ts,
+                js.replace('f(r)', 'f(r: Ref<Item>)'),
+                'ts:sobrante',
+                { throwOnError: false },
+            );
+            expect(result.checks.syntax).toBe(false);
+        });
+
+        it('exige el export default de un .vue compilado', () => {
+            const script = 'export const helper = 1;';
+            const sinDefault = 'export const helper=1;const _sfc_main={};';
+            const result = integrityValidator.validate(script, sinDefault, 'vue:x', {
+                throwOnError: false,
+                requireDefaultExport: true,
+            });
+            expect(result.valid).toBe(false);
+            expect(result.errors).toContain('Falta el export default del componente');
+
+            const ok = integrityValidator.validate(
+                script,
+                `${sinDefault}export default _sfc_main;`,
+                'vue:y',
+                { throwOnError: false, requireDefaultExport: true },
+            );
+            expect(ok.valid).toBe(true);
         });
     });
 

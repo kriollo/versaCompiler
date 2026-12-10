@@ -192,6 +192,14 @@ export function createCorePlugins(): Plugin[] {
                     meta: {
                         vueScriptInfo: result.scriptInfo,
                         vueScriptLang: result.lang,
+                        // --ci: el <script> fuente, para comparar contra el JS compilado
+                        ...(env.CHECK_INTEGRITY === 'true' && {
+                            integritySource:
+                                (await import('vue/compiler-sfc')).parse(
+                                    args.contents,
+                                ).descriptor.script?.content ?? '',
+                            integrityVue: true,
+                        }),
                     },
                     diagnostics: result.warnings,
                 };
@@ -230,6 +238,11 @@ export function createCorePlugins(): Plugin[] {
                 return {
                     contents: result.data || '',
                     loader: 'js',
+                    // --ci: la fuente TS (un .vue ya dejó la suya en core-vue)
+                    ...(env.CHECK_INTEGRITY === 'true' &&
+                        args.meta?.integritySource === undefined && {
+                            meta: { integritySource: args.contents },
+                        }),
                 };
             } catch (error) {
                 return {
@@ -243,6 +256,30 @@ export function createCorePlugins(): Plugin[] {
     const transformPlugin: Plugin = {
         name: 'core-transforms',
         async onTransform(args: TransformArgs): Promise<TransformResult> {
+            // --ci: lo que salió de compilar .vue → JS y .ts → JS, contra su fuente
+            const source = args.meta?.integritySource;
+            if (env.CHECK_INTEGRITY === 'true' && typeof source === 'string') {
+                const validation = integrityValidator.validate(
+                    source,
+                    args.contents,
+                    `${args.meta?.integrityVue ? 'vue' : 'ts'}:${path.basename(args.path)}`,
+                    {
+                        requireDefaultExport: args.meta?.integrityVue === true,
+                        verbose: env.VERBOSE === 'true',
+                        throwOnError: false,
+                    },
+                );
+                if (!validation.valid) {
+                    return {
+                        errors: [
+                            withStageError(
+                                'compilation',
+                                `Integrity validation failed for ${path.basename(args.path)}: ${validation.errors.join(', ')}`,
+                            ),
+                        ],
+                    };
+                }
+            }
             try {
                 // Le pasa el loader actual: si TS crudo llegó aquí (stage anterior
                 // con errores), oxc lo parsea como TS y no explota con sintaxis TS.
