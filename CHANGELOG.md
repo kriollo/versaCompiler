@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.1.1] - 2026-12-10
+
+### 🐛 Correcciones
+
+- **El paquete 3.1.0 no cargaba** (no llegó a publicarse en npm): al compilarse a sí mismo, versaCompiler reescribió los imports de `@volar/typescript` y `@vue/language-core` a `/node_modules/...` porque no estaban en `EXCLUDED_MODULES`. Agregadas, y un test verifica que toda dependencia de runtime de `package.json` esté en esa lista.
+
 ## [3.1.0] - 2026-12-10
 
 ### ⚠️ Cambio importante
