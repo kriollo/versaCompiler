@@ -80,7 +80,6 @@ let ModuleResolutionOptimizer: any;
 // 🚀 Sistema de Carga Inteligente de Módulos - VERSIÓN OPTIMIZADA V2
 class OptimizedModuleManager {
     private static instance: OptimizedModuleManager;
-    private isInitialized: boolean = false;
     private loadedModules: Set<string> = new Set();
 
     // ✨ NUEVAS OPTIMIZACIONES
@@ -93,9 +92,6 @@ class OptimizedModuleManager {
 
     // Módulos críticos que siempre se precargan
     private readonly HOT_MODULES = ['chalk', 'parser'];
-
-    // Contexto actual para optimizar cargas
-    private currentContext: 'individual' | 'batch' | 'watch' | null = null;
 
     private constructor() {
         // Iniciar precarga en background inmediatamente
@@ -167,8 +163,6 @@ class OptimizedModuleManager {
         context: 'individual' | 'batch' | 'watch',
         fileTypes: Set<string> = new Set(),
     ): Promise<void> {
-        this.currentContext = context;
-
         // Esperar que termine la precarga crítica si está en progreso
         if (this.backgroundLoader) {
             await this.backgroundLoader;
@@ -404,13 +398,11 @@ class OptimizedModuleManager {
      * Resetea el estado del manager (útil para tests)
      */
     reset(): void {
-        this.isInitialized = false;
         this.loadedModules.clear();
         this.modulePool.clear();
         this.loadingPromises.clear();
         this.usageStats.clear();
         this.preloadQueue.clear();
-        this.currentContext = null;
         this.backgroundLoader = null;
 
         // Reiniciar precarga crítica
@@ -689,17 +681,6 @@ class SmartCompilationCache {
     }
 
     /**
-     * Genera clave de cache granular que incluye todos los factores
-     */
-    private async generateCacheKey(filePath: string): Promise<string> {
-        const contentHash = await this.generateContentHash(filePath);
-        const configHash = this.generateConfigHash();
-        const envHash = this.generateEnvHash();
-        const dependencyHash = await this.generateDependencyHash();
-
-        // Usar | como separador para evitar problemas con rutas de Windows
-        return `${filePath}|${contentHash.substring(0, 12)}|${configHash}|${envHash}|${dependencyHash}`;
-    } /**
      * Verifica si una entrada de cache es válida
      */
     async isValid(filePath: string): Promise<boolean> {
@@ -2390,7 +2371,6 @@ let lastProgressUpdate = 0;
 class ProgressManager {
     private static instance: ProgressManager;
     private progressActive = false;
-    private lastProgressLine = '';
     private logBuffer: string[] = [];
     private originalConsoleLog: typeof console.log;
     private originalConsoleError: typeof console.error;
@@ -2503,7 +2483,6 @@ class ProgressManager {
         process.stdout.write(enhancedProgress);
 
         this.hasProgressLine = true;
-        this.lastProgressLine = progressText;
     }
 
     addLog(message: string): void {
@@ -2561,7 +2540,6 @@ class ProgressManager {
 
         this.restoreConsole();
         this.progressActive = false;
-        this.lastProgressLine = '';
         this.logBuffer = [];
         this.hasProgressLine = false;
     }

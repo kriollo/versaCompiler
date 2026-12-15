@@ -129,12 +129,20 @@ export class ModuleResolutionOptimizer {
     }
 
     /**
+     * Detiene la actualización periódica de índices
+     */
+    public dispose(): void {
+        if (this.refreshTimer !== undefined) {
+            clearInterval(this.refreshTimer);
+            this.refreshTimer = undefined;
+        }
+    }
+
+    /**
      * Resetea la instancia del singleton
      */
     public static resetInstance(): void {
-        if (ModuleResolutionOptimizer.instance) {
-            clearInterval(ModuleResolutionOptimizer.instance.refreshTimer);
-        }
+        ModuleResolutionOptimizer.instance?.dispose();
         ModuleResolutionOptimizer.instance = null as any;
     }
 
