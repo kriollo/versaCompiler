@@ -133,6 +133,8 @@ async function resolveLocalImport(
     importer: string,
     specifier: string,
 ): Promise<string | null> {
+    // `?v=<id>` (build.importVersion), `?inline`, `#x`: el archivo es la ruta sin query ni hash
+    specifier = specifier.split(/[?#]/)[0]!;
     let base: string;
     if (specifier.startsWith('/')) {
         base = distToSource(specifier);

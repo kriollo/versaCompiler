@@ -108,6 +108,51 @@ describe('BuildPipeline - resolución de dependencias con alias', () => {
         }
     });
 
+    it('un import con ?v= (build.importVersion) o #hash resuelve al fuente sin error', async () => {
+        const srcDir = path.join(dir, 'src');
+        mkdirSync(srcDir);
+        const depFile = path.join(srcDir, 'foo.ts');
+        writeFileSync(depFile, 'export const foo = 1;\n');
+        const entryFile = path.join(srcDir, 'entry.ts');
+        writeFileSync(
+            entryFile,
+            [
+                "import { foo } from './foo.js?v=abc';",
+                "import { foo as bar } from '/dist/foo.js?v=abc';",
+                "import { foo as baz } from './foo.js#x';",
+                "import falta from './falta.js?v=abc';",
+                'export { foo, bar, baz, falta };',
+                '',
+            ].join('\n'),
+        );
+
+        const original = { dist: env.PATH_DIST, source: env.PATH_SOURCE };
+        env.PATH_DIST = './dist';
+        env.PATH_SOURCE = srcDir;
+        try {
+            const pipeline = new BuildPipeline(createPassthroughPlugins());
+            const result = await pipeline.compileFile(entryFile);
+
+            expect(result.errors).toHaveLength(1);
+            expect(result.errors[0]).toMatch(
+                /^imports: no existe el archivo importado '\.\/falta\.js\?v=abc'/,
+            );
+            expect(result.dependencies.slice(0, 3)).toEqual([
+                depFile,
+                depFile,
+                depFile,
+            ]);
+            expect(pipeline.getModuleGraph().invalidate(depFile)).toContain(
+                entryFile,
+            );
+        } finally {
+            if (original.dist === undefined) delete env.PATH_DIST;
+            else env.PATH_DIST = original.dist;
+            if (original.source === undefined) delete env.PATH_SOURCE;
+            else env.PATH_SOURCE = original.source;
+        }
+    });
+
     it('reporta un import propio que no existe (TypeScript no lo detecta en .vue)', async () => {
         const srcDir = path.join(dir, 'src');
         mkdirSync(srcDir);
