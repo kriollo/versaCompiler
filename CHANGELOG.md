@@ -5,6 +5,30 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.2.0] - 2026-12-18
+
+Versión estable de la línea 3.2: TypeScript 7.1 oficial (7.1.2) en lugar de la RC.
+
+### ⚠️ Cambio importante
+
+- **Se elimina ESLint.** OxLint es el único linter (ahora con los plugins `vue` y `unicorn`). Una entrada `eslint` en `linter[]` ya no se ejecuta: se omite con un aviso. ESLint no tiene equivalente en oxlint para `import/order` ni para las reglas de validez de templates de Vue.
+- **TypeScript 7.1 es el único TypeScript.** La transpilación (`transpileModule`), la lectura del `tsconfig` y los diagnósticos pasan a la API nativa de TS 7 (`typescript/sync`); el alias `typescript7` y `typescript` 6.x desaparecen. La salida es idéntica a la de TS 6 (53/53 casos comparados).
+
+### ✨ `build.importVersion`: imports con versión en cada `--all`
+
+- Con `build: { importVersion: true }`, los imports de los módulos del proyecto (estáticos, re-exports e `import()` con literal) llevan `?v=<id>`: el navegador y los proxies/CDN (Cloudflare) dejan de servir módulos viejos después de compilar. Antes solo rompía caché el módulo de entrada, porque los archivos no llevan hash en el nombre.
+- El id lo genera cada `--all` y queda en `node_modules/.cache/versacompiler/import-version`; `-w` y `-f` lo reutilizan para que un archivo recompilado no apunte a otra versión (en módulos ES `/x.js?v=1` y `/x.js?v=2` son instancias distintas).
+- Los externos y `vendor` no se versionan: las librerías copiadas se importan entre sí sin versión y versionarlas en la app crearía dos instancias de Vue.
+- Desactivada por defecto. Ver [configuración](docs/configuration.md#buildimportversion-opcional-por-defecto-false).
+
+### 🐛 Correcciones
+
+- El caché de compilación incluye el id de `importVersion`: sin eso, un `--all` dejaba con el `?v=` anterior los archivos que no cambiaron.
+
+### 📦 Dependencias
+
+- `typescript` 7.1.2, `@vue/content-mapper` 4.0.0-alpha.14, `oxc-parser`/`oxc-minify` 0.163, `vue` 3.5.47, `oxfmt` 0.83.
+
 ## [3.2.0-beta.0] - 2026-12-10
 
 Pre-release (dist-tag `next`): depende de TypeScript 7.1 RC y de `@vue/content-mapper` alpha.
