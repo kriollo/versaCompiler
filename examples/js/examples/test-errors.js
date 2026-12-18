@@ -1,9 +1,9 @@
 // Archivo con errores intencionales para probar el sistema de linting
 
-// Error de ESLint: variable sin usar
+// Error del linter: variable sin usar
 const unusedVariable = 'this will cause a warning';
 
-// Error de ESLint: console.log en producción
+// Error del linter: console.log en producción
 console.log('Debug message that should be removed');
 
 // Error de sintaxis potencial: comparación con ==
@@ -12,7 +12,7 @@ if (unusedVariable == 'test') {
     someUndefinedFunction();
 }
 
-// Error de ESLint: función no usada
+// Error del linter: función no usada
 function unusedFunction() {
     return 'never used';
 }

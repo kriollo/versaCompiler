@@ -61,7 +61,6 @@ async function withTimeout<T>(
 
 // Heavy dependencies will be loaded dynamically when needed
 let chalk: any;
-let ESLint: any;
 let OxLint: any;
 let minifyJS: any;
 let getCodeFile: any;
@@ -353,12 +352,11 @@ class OptimizedModuleManager {
         return generateTailwindCSS;
     }
     private async loadLinter(): Promise<any> {
-        if (!ESLint || !OxLint) {
+        if (!OxLint) {
             const linterModule = await import('./linter');
-            ESLint = linterModule.ESLint;
             OxLint = linterModule.OxLint;
         }
-        return { ESLint, OxLint };
+        return { OxLint };
     }
     private async loadModuleResolutionOptimizer(): Promise<any> {
         if (!ModuleResolutionOptimizer) {
@@ -1704,7 +1702,7 @@ async function displayFileErrorsGroup(
 }
 
 /**
- * Muestra un error individual con formato visual moderno tipo ESLint/Prettier
+ * Muestra un error individual con formato visual moderno tipo Prettier
  */
 async function displayModernLinterError(
     error: any,
@@ -2533,10 +2531,8 @@ class ProgressManager {
             process.stdout.write('\x1b[92m' + footerLine + '\x1b[0m\n\n');
 
             // Escribir logs finales pendientes
-            if (this.logBuffer.length > 0) {
-                for (const log of this.logBuffer) {
-                    process.stdout.write(log + '\n');
-                }
+            for (const log of this.logBuffer) {
+                process.stdout.write(log + '\n');
             }
         }
 
@@ -2616,98 +2612,9 @@ export async function runLinter(showResult: boolean = false): Promise<boolean> {
             const parsedLinterEnv = JSON.parse(linterENV);
             if (Array.isArray(parsedLinterEnv)) {
                 // Cargar dependencias de linting de forma lazy
-                const { ESLint: ESLintLib, OxLint: OxLintLib } =
-                    await loadLinter();
+                const { OxLint: OxLintLib } = await loadLinter();
                 for (const item of parsedLinterEnv) {
-                    if (item.name.toLowerCase() === 'eslint') {
-                        logger.info(
-                            `🔧 Ejecutando ESLint con config: ${item.configFile || 'por defecto'}`,
-                        );
-                        const eslintPromise = ESLintLib(item)
-                            .then((eslintResult: any) => {
-                                if (eslintResult && eslintResult.json) {
-                                    // Procesar resultados de ESLint
-                                    if (Array.isArray(eslintResult.json)) {
-                                        eslintResult.json.forEach(
-                                            (result: any) => {
-                                                const filePath =
-                                                    result.filePath ||
-                                                    result.file ||
-                                                    'archivo no especificado';
-                                                linterErrors.push({
-                                                    from: 'eslint',
-                                                    line: result.line || 'N/A',
-                                                    column: result.column || 1,
-                                                    file: filePath,
-                                                    message: result.message,
-                                                    severity:
-                                                        result.severity === 2
-                                                            ? 'error'
-                                                            : 'warning',
-                                                    help: result.ruleId
-                                                        ? `Regla ESLint: ${result.ruleId}`
-                                                        : undefined,
-                                                });
-                                            },
-                                        );
-                                    } else if (
-                                        eslintResult.json.results &&
-                                        Array.isArray(eslintResult.json.results)
-                                    ) {
-                                        eslintResult.json.results.forEach(
-                                            (fileResult: any) => {
-                                                if (
-                                                    fileResult.messages &&
-                                                    Array.isArray(
-                                                        fileResult.messages,
-                                                    )
-                                                ) {
-                                                    fileResult.messages.forEach(
-                                                        (msg: any) => {
-                                                            const filePath =
-                                                                fileResult.filePath ||
-                                                                fileResult.file ||
-                                                                'archivo no especificado';
-                                                            linterErrors.push({
-                                                                from: 'eslint',
-                                                                line:
-                                                                    msg.line ||
-                                                                    'N/A',
-                                                                column:
-                                                                    msg.column ||
-                                                                    1,
-                                                                file: filePath,
-                                                                message:
-                                                                    msg.message,
-                                                                severity:
-                                                                    msg.severity ===
-                                                                    2
-                                                                        ? 'error'
-                                                                        : 'warning',
-                                                                help: msg.ruleId
-                                                                    ? `Regla ESLint: ${msg.ruleId}`
-                                                                    : undefined,
-                                                            });
-                                                        },
-                                                    );
-                                                }
-                                            },
-                                        );
-                                    }
-                                }
-                            })
-                            .catch((err: any) => {
-                                logger.error(
-                                    `❌ Error durante la ejecución de ESLint: ${err.message}`,
-                                );
-                                linterErrors.push({
-                                    file: item.configFile || 'ESLint Config',
-                                    message: `Fallo al ejecutar ESLint: ${err.message}`,
-                                    severity: 'error',
-                                });
-                            });
-                        linterPromises.push(eslintPromise);
-                    } else if (item.name.toLowerCase() === 'oxlint') {
+                    if (item.name.toLowerCase() === 'oxlint') {
                         logger.info(
                             `🔧 Ejecutando OxLint con config: ${item.configFile || 'por defecto'}`,
                         );
@@ -2785,6 +2692,10 @@ export async function runLinter(showResult: boolean = false): Promise<boolean> {
                                 });
                             });
                         linterPromises.push(oxlintPromise);
+                    } else {
+                        logger.warn(
+                            `⚠️ Linter "${item.name}" no soportado: solo se ejecuta OxLint. Se omite esta entrada.`,
+                        );
                     }
                 }
             } else {

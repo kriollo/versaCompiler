@@ -3,7 +3,13 @@ import path from 'node:path';
 import * as process from 'node:process';
 import { env } from 'node:process';
 
-import * as typescript from 'typescript';
+import {
+    API,
+    DiagnosticCategory,
+    flattenDiagnosticMessage,
+    type Diagnostic,
+    type RawCompilerOptions,
+} from 'typescript/sync';
 
 import type { StructuredError } from './pipeline/types';
 import {
@@ -32,12 +38,33 @@ interface CompileResult {
 }
 
 /**
+ * API nativa de TS 7 compartida: un solo proceso Go por ejecución del compilador.
+ */
+let tsApi: API | undefined;
+const getTsApi = (): API => (tsApi ??= new API({ cwd: process.cwd() }));
+
+/**
+ * Equivalente a findConfigFile de TS 6 (TS 7 ya no lo expone): sube directorios
+ * desde `fromDir` buscando tsconfig.json.
+ */
+const findConfigFile = (fromDir: string): string | undefined => {
+    let dir = path.resolve(fromDir);
+    for (;;) {
+        const candidate = path.join(dir, 'tsconfig.json');
+        if (fs.existsSync(candidate)) return candidate;
+        const parent = path.dirname(dir);
+        if (parent === dir) return undefined;
+        dir = parent;
+    }
+};
+
+/**
  * Cache para la configuración de TypeScript para evitar lecturas repetidas
  * ✨ FIX #9: Ahora incluye timestamp para detectar cambios en el archivo
  */
 let configCache: {
     path?: string;
-    options?: typescript.CompilerOptions;
+    options?: RawCompilerOptions;
     mtime?: number;
 } = {};
 
@@ -48,7 +75,7 @@ let configCache: {
  */
 export const loadTypeScriptConfig = (
     fileName: string,
-): typescript.CompilerOptions => {
+): RawCompilerOptions => {
     // Siempre buscar primero en la raíz del proyecto
     const rootConfigPath = path.resolve(process.cwd(), 'tsconfig.json');
 
@@ -56,11 +83,7 @@ export const loadTypeScriptConfig = (
     const fileDir = path.dirname(fileName);
     const configPath = fs.existsSync(rootConfigPath)
         ? rootConfigPath
-        : typescript.findConfigFile(
-              fileDir,
-              typescript.sys.fileExists,
-              'tsconfig.json',
-          );
+        : findConfigFile(fileDir);
 
     // ✨ FIX #9: Verificar si el archivo cambió comparando timestamp
     if (configPath && fs.existsSync(configPath)) {
@@ -77,23 +100,20 @@ export const loadTypeScriptConfig = (
         }
     }
 
-    let compilerOptions: typescript.CompilerOptions;
+    let compilerOptions: RawCompilerOptions;
 
     if (configPath && fs.existsSync(configPath)) {
         const stats = fs.statSync(configPath);
         const currentMtime = stats.mtimeMs;
 
         try {
-            const { config, error: configError } = typescript.readConfigFile(
-                configPath,
-                typescript.sys.readFile,
-            );
+            const api = getTsApi();
+            const { config, error: configError } =
+                api.readConfigFile(configPath);
             if (!configError) {
-                const parsedConfig = typescript.parseJsonConfigFileContent(
-                    config,
-                    typescript.sys,
-                    path.dirname(configPath),
-                ); // Usar exactamente la configuración del tsconfig.json del usuario sin modificaciones
+                const parsedConfig = api.parseJsonConfigFileContent(config, {
+                    configDirectory: path.dirname(configPath),
+                }); // Usar exactamente la configuración del tsconfig.json del usuario sin modificaciones
                 compilerOptions = parsedConfig.options;
                 // DEBUG: Verificar las opciones cargadas
                 // console.log(`[DEBUG] Opciones de TypeScript cargadas desde ${configPath}:`);
@@ -101,7 +121,7 @@ export const loadTypeScriptConfig = (
                 // console.log(`  strict: ${compilerOptions.strict}`);
             } else {
                 throw new Error(
-                    `Error al leer tsconfig.json: ${configError.messageText}`,
+                    `Error al leer tsconfig.json: ${flattenDiagnosticMessage(configError, '\n')}`,
                 );
             }
         } catch (error) {
@@ -198,7 +218,7 @@ export const preCompileTS = async (
 
         // PASO 1: Transpilación ULTRA RÁPIDA con mínima verificación
         // Optimizaciones agresivas para máxima velocidad
-        const transpileResult = typescript.transpileModule(data, {
+        const transpileResult = getTsApi().transpileModule(data, {
             compilerOptions: {
                 ...compilerOptions,
                 // Optimizaciones de velocidad
@@ -213,7 +233,6 @@ export const preCompileTS = async (
                 allowSyntheticDefaultImports: true,
                 // Modo más rápido
                 incremental: false, // No usar incremental en transpileModule
-                diagnostics: false,
                 removeComments: env.isPROD === 'true',
                 // Si el tsconfig pide source maps, se emiten siempre inline (un
                 // .map externo no se escribe y dejaría un sourceMappingURL roto).
@@ -242,17 +261,14 @@ export const preCompileTS = async (
         // Verificar errores críticos de sintaxis
         if (transpileResult.diagnostics?.length) {
             const criticalErrors = transpileResult.diagnostics.filter(
-                (diag: typescript.Diagnostic) => {
+                (diag: Diagnostic) => {
                     // Solo errores del archivo: los de opciones del tsconfig
                     // (TS5051 sourceRoot, TS5101 baseUrl…) no tienen `file`
-                    if (!diag.file) return false;
-                    if (diag.category !== typescript.DiagnosticCategory.Error)
+                    if (!diag.fileName) return false;
+                    if (diag.category !== DiagnosticCategory.Error)
                         return false;
 
-                    const messageText = typescript.flattenDiagnosticMessageText(
-                        diag.messageText,
-                        '\n',
-                    );
+                    const messageText = flattenDiagnosticMessage(diag, '\n');
 
                     // Ignorar errores de módulo no encontrado
                     return (

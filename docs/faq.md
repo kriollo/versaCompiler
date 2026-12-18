@@ -14,7 +14,7 @@
 
 ### ¿Qué es VersaCompiler?
 
-VersaCompiler es una herramienta avanzada de compilación para proyectos Vue.js con TypeScript. Combina compilación de Vue SFC, TypeScript con workers, sistema de linting dual (ESLint + OxLint), minificación ultra-rápida y Hot Module Replacement.
+VersaCompiler es una herramienta avanzada de compilación para proyectos Vue.js con TypeScript. Combina compilación de Vue SFC, TypeScript con workers, linting con OxLint, minificación ultra-rápida y Hot Module Replacement.
 
 ### ¿Es VersaCompiler estable para producción?
 
@@ -33,7 +33,7 @@ VersaCompiler es una herramienta avanzada de compilación para proyectos Vue.js 
 - ✅ **JavaScript moderno** ES2020+ con minificación inteligente
 - ✅ **TailwindCSS** compilación optimizada con purging
 - ✅ **SCSS/Sass, Less, Stylus** (debes instalar el preprocesador: `pnpm add -D sass`)
-- ✅ **Linting dual** ESLint + OxLint con múltiples formatos
+- ✅ **Linting** con OxLint
 - ✅ **Proyectos enterprise** con configuraciones avanzadas
 
 ### ¿Es VersaCompiler gratuito?
@@ -224,7 +224,7 @@ VersaCompiler tiene **HMR avanzado** con:
 - Archivos `.vue`, `.ts`, `.js` en el directorio `sourceRoot`
 - Archivos CSS, SCSS cuando está habilitado TailwindCSS
 - Archivos adicionales definidos en `aditionalWatch`
-- Configuraciones de linting (.eslintrc, .oxlintrc)
+- Configuraciones de linting (.oxlintrc)
 
 ### ¿Puedo compilar archivos específicos?
 
@@ -371,31 +371,13 @@ Asegúrate también de tenerlos en `tsconfig.json`:
 
 ### ¿Qué linters soporta?
 
-VersaCompiler incluye un sistema de linting dual de nueva generación:
-
-- **ESLint** - Análisis profundo con múltiples formatos (json, stylish, compact)
-- **OxLint** - Linter ultra-rápido en Rust con integración TypeScript
+VersaCompiler usa **OxLint**, un linter ultra-rápido escrito en Rust con integración TypeScript.
 
 ### ¿Cómo configuro linting avanzado?
 
 ```typescript
 export default {
     linter: [
-        {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: true,
-            paths: ['src/'],
-            eslintConfig: {
-                cache: true,
-                maxWarnings: 0,
-                formats: ['stylish', 'json'],
-                quiet: false,
-                deny: ['no-console', 'no-debugger'],
-                allow: ['no-unused-vars'],
-            },
-        },
         {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
@@ -432,11 +414,7 @@ versacompiler --linter --verbose
 
 ### ¿Qué formatos de salida soporta?
 
-ESLint soporta múltiples formatos:
-
-- `stylish` - Formato colorido para terminal (por defecto)
-- `json` - Salida JSON para herramientas CI/CD
-- `compact` - Formato compacto para revisión rápida
+VersaCompiler ejecuta OxLint con salida `json` y la parsea para mostrar los diagnósticos. OxLint también admite otros formatos (`unix`, `github`, `grouped`, `sarif`, `default`) que puedes pedir vía `oxlintConfig.formats`.
 
 ### ¿Funciona con TypeScript estricto?
 
@@ -515,10 +493,9 @@ ls versacompile.config.ts
 
 ### Error: "Linter binary not found"
 
-Instala las dependencias necesarias:
+Instala la dependencia necesaria:
 
 ```bash
-pnpm add -D eslint      # Para ESLint
 pnpm add -D oxlint      # Para OxLint
 ```
 
@@ -546,9 +523,8 @@ Si el problema afecta a todos los archivos, usa `hmr: false`.
 
 ### Compilación muy lenta
 
-1. Usa solo un linter (OxLint es más rápido)
-2. Limita los `paths` en la configuración del linter
-3. Usa `versacompiler --cleanCache` para limpiar caché
+1. Limita los `paths` en la configuración de OxLint
+2. Usa `versacompiler --cleanCache` para limpiar caché
 
 ### Errores de importación
 

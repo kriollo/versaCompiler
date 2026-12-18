@@ -31,9 +31,9 @@ export default defineConfig({
     },
     linter: [
         {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
+            name: 'oxlint',
+            bin: './node_modules/.bin/oxlint',
+            configFile: './.oxlintrc.json',
             fix: true,
             paths: ['src/'],
         },
@@ -122,13 +122,6 @@ export default defineConfig({
     tsconfig: './tsconfig.json',
     linter: [
         {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: false, // No auto-fix en producción
-            paths: ['src/'],
-        },
-        {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
             configFile: './.oxlintrc.json',
@@ -201,13 +194,6 @@ export default defineConfig({
         assetsOmit: true,
     },
     linter: [
-        {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: true,
-            paths: ['src/'],
-        },
         {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
@@ -320,7 +306,6 @@ mi-app/
 │   └── index.html
 ├── versacompile.config.ts
 ├── tsconfig.json
-├── eslint.config.js
 └── package.json
 ```
 
@@ -414,7 +399,7 @@ jobs:
 
 ## 🔧 Configuraciones Avanzadas
 
-### Linting Dual (ESLint + OxLint)
+### Linting con OxLint
 
 ```typescript
 import { defineConfig } from 'versacompiler/config';
@@ -423,13 +408,6 @@ export default defineConfig({
     build: { outDir: './dist' },
     resolve: { alias: { '@': 'src' } },
     linter: [
-        {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: false,
-            paths: ['src/'],
-        },
         {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
@@ -509,25 +487,6 @@ export default defineConfig({
 }
 ```
 
-### eslint.config.js
-
-```javascript
-export default [
-    {
-        files: ['src/**/*.{js,ts,vue}'],
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: 'module',
-        },
-        rules: {
-            'no-console': 'warn',
-            'no-unused-vars': 'error',
-            '@typescript-eslint/no-unused-vars': 'error',
-        },
-    },
-];
-```
-
 ### .oxlintrc.json
 
 ```json
@@ -585,11 +544,10 @@ tsc --init
 ### Error: Linter binary not found
 
 ```bash
-# Instalar dependencias de linting
-pnpm add -D eslint oxlint
+# Instalar dependencia de linting
+pnpm add -D oxlint
 
 # Verificar instalación
-pnpm exec eslint --version
 pnpm exec oxlint --version
 ```
 
@@ -676,13 +634,6 @@ export default defineConfig({
     },
     linter: [
         {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: true,
-            paths: ['src/'],
-        },
-        {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
             configFile: './.oxlintrc.json',
@@ -693,7 +644,7 @@ export default defineConfig({
 });
 ```
 
-> Las reglas de cada linter (por ejemplo `no-unused-vars` o `maxWarnings`) se definen en su propio archivo (`eslint.config.js`, `.oxlintrc.json`), no en `versacompile.config.ts`.
+> Las reglas del linter (por ejemplo `no-unused-vars` o `maxWarnings`) se definen en su propio archivo (`.oxlintrc.json`), no en `versacompile.config.ts`.
 
 **Scripts de package.json para Enterprise:**
 
@@ -798,15 +749,11 @@ export default {
     },
     linter: [
         {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
+            name: 'oxlint',
+            bin: './node_modules/.bin/oxlint',
+            configFile: './.oxlintrc.json',
             fix: true,
             paths: ['packages/*/src/'],
-            eslintConfig: {
-                cache: true,
-                formats: ['json'],
-            },
         },
     ],
     aditionalWatch: ['./packages/*/package.json', './packages/*/tsconfig.json'],
@@ -848,16 +795,11 @@ export default {
     },
     linter: [
         {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
+            name: 'oxlint',
+            bin: './node_modules/.bin/oxlint',
+            configFile: './.oxlintrc.json',
             fix: false, // No auto-fix en testing
             paths: ['src/', 'tests/'],
-            eslintConfig: {
-                cache: false, // Sin cache para tests
-                quiet: true,
-                formats: ['json'],
-            },
         },
     ],
 };

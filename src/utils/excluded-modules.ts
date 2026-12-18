@@ -22,10 +22,8 @@ export const EXCLUDED_MODULES = new Set([
 
     // Módulos de TypeScript que pueden tener resoluciones complejas
     'typescript',
-    'typescript/lib/typescript',
     // Chequeo de tipos como vue-tsc sobre TypeScript 7.1 (type-check-worker.cjs)
-    'typescript7',
-    'typescript7/sync',
+    'typescript/sync',
     '@vue/content-mapper',
 
     // Módulos de herramientas de build y utilidades que deben mantenerse originales

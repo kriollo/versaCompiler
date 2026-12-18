@@ -1,9 +1,6 @@
 {
-    "eslint.validate": ["javascript", "typescript", "vue"],
     "git.ignoreLimitWarning": true,
     "typescript.preferences.includePackageJsonAutoImports": "auto",
-    "typescript.tsdk": "./node_modules/typescript/lib",
-    "typescript.enablePromptUseWorkspaceTsdk": true,
     "json.schemaDownload.enable": false,
     "json.validate.enable": true,
     "json.schemas": [

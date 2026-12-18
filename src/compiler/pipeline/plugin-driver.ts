@@ -66,7 +66,7 @@ export class PluginDriver {
             if (result.loader) currentLoader = result.loader;
             if (result.meta)
                 currentMeta = {
-                    ...(currentMeta || {}),
+                    ...currentMeta,
                     ...result.meta,
                 };
             // Fail-fast: un stage con errores generalmente deja el contenido

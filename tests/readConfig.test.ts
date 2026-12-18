@@ -104,9 +104,7 @@ describe('Security - Path Validation', () => {
         });
 
         it('accepts binaries from PATH, node_modules/.bin and absolute paths', () => {
-            expect(validateCommand('eslint')).toBe(true);
             expect(validateCommand('oxlint')).toBe(true);
-            expect(validateCommand('./node_modules/.bin/eslint')).toBe(true);
             expect(validateCommand('../../node_modules/.bin/oxlint')).toBe(
                 true,
             );

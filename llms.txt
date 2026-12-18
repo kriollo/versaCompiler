@@ -33,7 +33,7 @@ VersaCompiler es una herramienta de compilación para proyectos Vue 3 que proces
 Incluye (según README/docs y el código en src/):
 - Watch mode + servidor de desarrollo con recarga/HMR
 - Validación de configuración y seguridad básica en la lectura de comandos
-- Integraciones opcionales: TailwindCSS, ESLint y OxLint
+- Integraciones opcionales: TailwindCSS y OxLint
 - Compilación y optimización para producción (minificación)
 - Workers/hilos para partes de TypeScript y operaciones pesadas
 
@@ -148,7 +148,7 @@ Comportamiento / precedencia (simplificado)
 
 Notas de mantenimiento (docs ↔ código)
 - La fuente de verdad del CLI es src/main.ts; si se agregan/quitan flags, actualizar README.md y docs/.
-- --linter es un booleano: para “solo ESLint” o “solo OxLint”, dejar únicamente ese linter en versacompile.config.ts (propiedad linter[]).
+- --linter es un booleano: actualmente el único linter soportado es OxLint; las entradas con otro nombre en versacompile.config.ts (propiedad linter[]) se ignoran con un aviso.
 
 ───────────────────────────────────────────────────────────────────────────────
 5) Configuración — versacompile.config.ts
@@ -172,7 +172,7 @@ Campos típicos (resumen)
 - aditionalWatch: globs adicionales a observar
 - tailwindConfig:
   - bin, input, output
-- linter: array con configuración de ESLint/OxLint
+- linter: array con configuración de OxLint (entradas con otro nombre se ignoran)
 - bundlers: (en desarrollo) tareas de bundling
 
 Seguridad/validación de config
@@ -212,7 +212,6 @@ Servicios de desarrollo
 
 Wrappers de herramientas externas (CLI de terceros)
 - src/wrappers/tailwind-node.ts
-- src/wrappers/eslint-node.ts
 - src/wrappers/oxlint-node.ts
 
 Utilidades
@@ -263,7 +262,7 @@ Cambiar/ajustar TypeScript workers
 
 Cambiar linting
 - src/compiler/linter.ts
-- src/wrappers/eslint-node.ts y src/wrappers/oxlint-node.ts
+- src/wrappers/oxlint-node.ts
 - Config: versacompile.config.ts (linter[])
 
 Cambiar Tailwind

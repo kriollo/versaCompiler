@@ -1,13 +1,13 @@
 /**
  * Worker del chequeo de tipos (-t), como vue-tsc, sobre TypeScript 7.1 (compilador nativo en Go, paquete
- * `typescript7`). Los .vue los transforma @vue/content-mapper, el content mapper oficial de Vue: TypeScript los
+ * `typescript`). Los .vue los transforma @vue/content-mapper, el content mapper oficial de Vue: TypeScript los
  * chequea como archivos propios y devuelve los errores con la posición del .vue.
  *
  * El tsconfig del proyecto no se toca: el worker escribe en node_modules/.cache/versacompiler/ un tsconfig que lo
  * extiende y agrega el content mapper (y los archivos fuera del `include` que se revisaron, como hace el editor).
  * TypeScript resuelve el mapper por nombre de paquete desde la carpeta de ese tsconfig, y el mapper busca ahí
  * `typescript` 7.1: por eso la caché lleva symlinks a los paquetes de versaCompiler (con pnpm no se ven desde la
- * raíz del proyecto, y `typescript` del proyecto puede ser la 6).
+ * raíz del proyecto).
  *
  * - --all: `todo` revisa el programa completo apenas arranca (en paralelo con la compilación).
  * - --watch / archivo suelto: se revisa archivo por archivo sobre un snapshot incremental de TypeScript.
@@ -25,7 +25,7 @@ const {
 const path = require('node:path');
 const { parentPort, workerData } = require('node:worker_threads');
 
-const { API, flattenDiagnosticMessage } = require('typescript7/sync');
+const { API, flattenDiagnosticMessage } = require('typescript/sync');
 
 const port = parentPort;
 if (!port) {
@@ -37,7 +37,18 @@ const cache = path.join(cwd, 'node_modules', '.cache', 'versacompiler');
 const wrapperPath = path.join(cache, 'tsconfig.typecheck.json');
 const ERROR = 1; // DiagnosticCategory.Error
 
-/** state: { api, configPath, configMtime, snapshot, project, extra, todos, configAvisada } */
+/**
+ * @typedef {Object} CheckState
+ * @property {any} api
+ * @property {string} configPath
+ * @property {number} configMtime
+ * @property {any} snapshot
+ * @property {any} project
+ * @property {Set<string>} extra
+ * @property {Map<string, any[]>|null} todos
+ * @property {boolean} [configAvisada]
+ */
+/** @type {CheckState|null} */
 let state = null;
 
 const mtime = file => {
@@ -90,7 +101,7 @@ function escribirWrapper(api, configPath, extra) {
         ];
     }
     mkdirSync(cache, { recursive: true });
-    enlazar('typescript', 'typescript7');
+    enlazar('typescript', 'typescript');
     enlazar('@vue/content-mapper', '@vue/content-mapper');
     writeFileSync(wrapperPath, JSON.stringify(wrapper, null, 2));
 }
@@ -206,16 +217,18 @@ function check(fileName) {
     // ponytail: invalidateAll relee todo el proyecto en cada cambio; pasar los archivos exactos desde el watcher si
     // se nota en proyectos grandes.
     actualizar(s, { invalidateAll: true });
-    if (!s.project.program.getSourceFile(file)) {
+    let current = s;
+    if (!current.project.program.getSourceFile(file)) {
         // Archivo nuevo o fuera del include: entra como raíz extra
         // (el tsconfig envoltorio cambia y, con content mappers, el snapshot no lo relee: se abre de cero)
-        cerrar(s);
-        state = abrir(s.configPath, new Set([...s.extra, file]));
+        cerrar(current);
+        current = abrir(current.configPath, new Set([...current.extra, file]));
+        state = current;
     }
-    if (!state.project.program.getSourceFile(file)) return null;
+    if (!current.project.program.getSourceFile(file)) return null;
     return [
-        ...erroresDeConfig(state),
-        ...errores(state.project.program, file).map(serializar),
+        ...erroresDeConfig(current),
+        ...errores(current.project.program, file).map(serializar),
     ];
 }
 

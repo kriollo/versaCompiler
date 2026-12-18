@@ -272,6 +272,7 @@ export async function handleLibraryHotReload(
 
 // Variable para controlar si ya se está inicializando
 let isInitializing = false;
+/** @type {ReturnType<typeof setTimeout>|null} */
 let initializationTimeout = null;
 
 /**

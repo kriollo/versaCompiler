@@ -52,7 +52,7 @@ versaCompiler/
 │   │   ├── typescript.ts  # Transpilador TypeScript
 │   │   ├── typescript-worker.ts        # TypeScript workers
 │   │   ├── typescript-worker-thread.cjs # Worker threads
-│   │   ├── linter.ts      # Sistema de linting dual
+│   │   ├── linter.ts      # Sistema de linting (OxLint)
 │   │   ├── minify.ts      # Minificación con OxcMinify
 │   │   ├── tailwindcss.ts # Compilador TailwindCSS
 │   │   └── error-reporter.ts # Reporte de errores
@@ -64,7 +64,6 @@ versaCompiler/
 │   │   ├── module-resolver.ts # Resolución de módulos
 │   │   └── utils.ts       # Utilidades generales
 │   ├── wrappers/          # Wrappers de herramientas externas
-│   │   ├── eslint-node.ts # Wrapper ESLint
 │   │   ├── oxlint-node.ts # Wrapper OxLint
 │   │   └── tailwind-node.ts # Wrapper TailwindCSS
 │   └── hrm/               # Hot Module Replacement
@@ -138,7 +137,7 @@ Antes de reportar un bug:
 ## Compatibilidad
 
 - [ ] ¿Es compatible con TypeScript workers?
-- [ ] ¿Afecta el sistema de dual linting?
+- [ ] ¿Afecta el sistema de linting?
 - [ ] ¿Es compatible con Vue 3.5?
 - [ ] ¿Impacta el performance del HMR?
 
@@ -327,14 +326,13 @@ describe('Compiler', () => {
     });
 
     describe('linting', () => {
-        it('should run dual linting (ESLint + OxLint)', async () => {
+        it('should run OxLint', async () => {
             const code = 'const unused = "variable";';
 
-            const result = await runLinters(code, 'test.ts', {
-                linters: ['eslint', 'oxlint'],
+            const result = await runLinter(code, 'test.ts', {
+                linters: ['oxlint'],
             });
 
-            expect(result.eslint.success).toBe(true);
             expect(result.oxlint.success).toBe(true);
             expect(result.combined.warnings).toContain('unused');
         });
@@ -349,7 +347,7 @@ describe('Compiler', () => {
 - **E2E Tests**: Casos de uso reales
 - **Performance Tests**: Benchmarks y performance
 - **Worker Tests**: TypeScript workers específicos
-- **Linting Tests**: ESLint y OxLint integration
+- **Linting Tests**: OxLint integration
 
 ### Ejecutar Tests
 
@@ -381,7 +379,7 @@ pnpm test:coverage
  * @param config.sourceRoot - Directorio de archivos fuente
  * @param config.outDir - Directorio de salida
  * @param config.useWorkers - Si usar TypeScript workers para mejor performance
- * @param config.linter - Configuración de linters (ESLint y/o OxLint)
+ * @param config.linter - Configuración de linters (OxLint)
  * @returns Instancia del compilador configurado
  *
  * @example
@@ -391,7 +389,6 @@ pnpm test:coverage
  *   outDir: './dist',
  *   useWorkers: true,
  *   linter: [
- *     { name: 'eslint', bin: './node_modules/.bin/eslint' },
  *     { name: 'oxlint', bin: './node_modules/.bin/oxlint' }
  *   ]
  * });
@@ -445,7 +442,7 @@ git commit -m "feat(vue): mejorar compilación de SFC"
 
 # Bug fixes
 git commit -m "fix: resolver error en resolución de módulos"
-git commit -m "fix(linter): corregir detección de errores ESLint"
+git commit -m "fix(linter): corregir detección de errores OxLint"
 
 # Breaking changes
 git commit -m "feat!: cambiar API de configuración"
@@ -630,11 +627,11 @@ Para hacer tu primera contribución más fácil:
 - Mejor distribución de carga entre threads
 - Debugging de workers en diferentes plataformas
 
-**Dual Linting System**
+**Linting System**
 
-- Mejoras en la integración ESLint + OxLint
+- Mejoras en la integración OxLint
 - Configuraciones predefinidas para equipos
-- Performance optimization del linting paralelo
+- Performance optimization del linting
 
 **Vue 3.5 Support**
 

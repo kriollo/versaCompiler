@@ -20,7 +20,7 @@
 - 🔐 **Variables de entorno** - `import.meta.env` con archivos `.env` y prefijo `VERSA_`
 - 🔌 **Plugins** - Hooks `onResolve`, `onLoad`, `onTransform`, `onHotUpdate` y `onEnd`
 - 🧰 **API programática** - `build()` y `compile()` para usar desde tus scripts
-- 🔍 **Linting dual** - ESLint y OxLint
+- 🔍 **Linting** - OxLint
 - 🎨 **TailwindCSS** integrado
 - 🗜️ **Minificación** con OxcMinify y **salida autocontenida** en `--prod` (sin desplegar `node_modules`)
 - 🛡️ **Validación de integridad** - Detecta código corrupto antes de desplegar

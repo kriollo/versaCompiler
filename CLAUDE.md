@@ -30,9 +30,6 @@ pnpm exec vitest run tests/<test-file>.test.ts
 # Lint with oxlint (fast, auto-fix)
 pnpm lint
 
-# Lint with ESLint
-pnpm lint:eslint
-
 # Compile with linting + type check + integrity check
 pnpm compileDev
 ```
@@ -64,7 +61,7 @@ VersaCompiler is a CLI build tool (Node.js/TypeScript ESM) that compiles Vue 3 S
 - **`src/compiler/typescript-worker-pool.ts`** / **`typescript-worker.ts`** — Worker thread pool for parallel type validation.
 - **`src/compiler/minify.ts`** — OxcMinify-based minification for `--prod` builds.
 - **`src/compiler/integrity-validator.ts`** — 4-level post-compilation integrity checks (size, exports, syntax via oxc-parser). Has LRU cache.
-- **`src/compiler/linter.ts`** — Runs ESLint and/or OxLint as child processes.
+- **`src/compiler/linter.ts`** — Runs OxLint as a child process.
 - **`src/compiler/transforms.ts`** — Code transformations (import alias resolution, path rewrites).
 - **`src/compiler/parser.ts`** — File parsing utilities.
 - **`src/compiler/error-reporter.ts`** — Formats compiler errors for display.
@@ -79,7 +76,7 @@ VersaCompiler reads `versacompile.config.ts` from the **consumer project's root*
 - `compilerOptions.sourceRoot` / `outDir` — input/output directories
 - `compilerOptions.pathsAlias` — import alias map
 - `tailwindConfig` — TailwindCSS binary and I/O paths
-- `linter[]` — array of ESLint/OxLint configs
+- `linter[]` — array of linter configs (OxLint)
 - `bundlers[]` — post-compilation bundle specs
 - `aditionalWatch` — extra glob patterns for watch mode
 

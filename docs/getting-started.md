@@ -114,7 +114,7 @@ versacompiler --watch
 
 # 🔍 Solo verificar código (rápido)
 versacompiler --linter
-# → Ejecuta ESLint + OxLint
+# → Ejecuta OxLint
 # → No compila archivos
 # → Perfecto para CI/CD
 # 🛡️ Build con validación de integridad
@@ -177,7 +177,7 @@ versacompiler --tailwind --file src/styles/input.css
 # 🔍 Ejecutar linting
 versacompiler --linter
 # → Ejecuta los linters configurados en versacompile.config.ts (propiedad "linter")
-# → Si quieres ejecutar solo ESLint u OxLint, deja únicamente ese linter en la configuración.
+# → Solo se ejecuta OxLint; las entradas con otro nombre se ignoran con una advertencia.
 
 # 🔧 Linting sin prompts interactivos
 versacompiler --linter --yes
@@ -229,9 +229,9 @@ export default defineConfig({
     },
     linter: [
         {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
+            name: 'oxlint',
+            bin: './node_modules/.bin/oxlint',
+            configFile: './.oxlintrc.json',
             fix: false,
             paths: ['src/'],
         },
@@ -270,13 +270,6 @@ export default defineConfig({
     build: { outDir: './dist' },
     resolve: { alias: { '@': 'src' } },
     linter: [
-        {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: true,
-            paths: ['src/'],
-        },
         {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
@@ -508,7 +501,7 @@ versacompiler --all --typeCheck --linter --prod
 ### Funcionalidades Avanzadas a Explorar
 
 - 🎨 **TailwindCSS** integrado con hot reload
-- 🔍 **Linting dual** (ESLint + OxLint) con auto-fix
+- 🔍 **Linting** con OxLint y auto-fix
 - 🏗️ **Compilación paralela** con TypeScript workers
 - 📊 **Métricas de performance** en tiempo real
 - 🔄 **Cache inteligente** para builds incrementales

@@ -26,10 +26,9 @@
         "sourceMap": true,
         "inlineSourceMap": false,
         "inlineSources": false,
-        "baseUrl": ".",
         "paths": {
-            "@/*": ["src/*"],
-            "P@/*": ["public/*"]
+            "@/*": ["./src/*"],
+            "P@/*": ["./public/*"]
         },
         "typeRoots": ["./node_modules/@types", "./src/types"],
         "allowSyntheticDefaultImports": true,

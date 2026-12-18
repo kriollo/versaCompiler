@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 
-import * as typescript from 'typescript';
+import {
+    DiagnosticCategory,
+    flattenDiagnosticMessage,
+    type Diagnostic,
+} from 'typescript/sync';
 
 /**
  * Información de error limpia y estructurada para TypeScript
@@ -45,28 +49,22 @@ export interface ScriptExtractionInfo {
  * @param scriptInfo - Información de extracción de script para archivos Vue (opcional)
  */
 export function parseTypeScriptErrors(
-    diagnostics: typescript.Diagnostic[],
+    diagnostics: readonly Diagnostic[],
     fileName: string,
     sourceCode?: string,
     scriptInfo?: ScriptExtractionInfo,
 ): CleanTypeScriptError[] {
     return diagnostics.map(diagnostic => {
         // Extraer mensaje básico sin enhance (más rápido)
-        const message =
-            typeof diagnostic.messageText === 'string'
-                ? diagnostic.messageText
-                : typescript.flattenDiagnosticMessageText(
-                      diagnostic.messageText,
-                      '\n',
-                  );
+        const message = flattenDiagnosticMessage(diagnostic, '\n');
 
         const cleanedMessage = cleanErrorMessage(message); // Determinar la severidad
         let severity: 'error' | 'warning' | 'info';
         switch (diagnostic.category) {
-            case typescript.DiagnosticCategory.Error:
+            case DiagnosticCategory.Error:
                 severity = 'error';
                 break;
-            case typescript.DiagnosticCategory.Warning:
+            case DiagnosticCategory.Warning:
                 severity = 'warning';
                 break;
             default:
@@ -77,41 +75,16 @@ export function parseTypeScriptErrors(
         let resolvedLine: number | undefined;
         let resolvedColumn: number | undefined;
 
-        if (diagnostic.start !== undefined) {
-            // Intentar usar el sourceFile si está disponible
-            if (
-                diagnostic.file &&
-                typeof diagnostic.file.getLineAndCharacterOfPosition ===
-                    'function'
-            ) {
-                try {
-                    const lineAndChar =
-                        diagnostic.file.getLineAndCharacterOfPosition(
-                            diagnostic.start,
-                        );
-
-                    // Ajustar línea si es un archivo Vue con script extraído
-                    const adjustedLine = scriptInfo
-                        ? lineAndChar.line + scriptInfo.startLine
-                        : lineAndChar.line + 1;
-                    resolvedLine = adjustedLine;
-                    resolvedColumn = lineAndChar.character + 1;
-                    help += ` | Línea ${adjustedLine}, Columna ${lineAndChar.character + 1}`;
-                } catch {
-                    // Fallback: calcular posición leyendo el archivo
-                    try {
-                        const content = readFileSync(fileName, 'utf-8');
-                        const lines = content.split('\n');
-                        const { line, column } = getLineAndColumnFromOffset(
-                            lines,
-                            diagnostic.start,
-                        );
-                        help += ` | Línea ${line}, Columna ${column}`;
-                    } catch {
-                        // Último fallback: solo mostrar posición
-                        help += ` | Posición ${diagnostic.start}`;
-                    }
-                }
+        if (diagnostic.fileName && diagnostic.pos !== undefined) {
+            // TS 7 ya entrega línea/columna 0-indexed del archivo fuente
+            if (diagnostic.startPosition) {
+                // Ajustar línea si es un archivo Vue con script extraído
+                const adjustedLine = scriptInfo
+                    ? diagnostic.startPosition.line + scriptInfo.startLine
+                    : diagnostic.startPosition.line + 1;
+                resolvedLine = adjustedLine;
+                resolvedColumn = diagnostic.startPosition.character + 1;
+                help += ` | Línea ${adjustedLine}, Columna ${resolvedColumn}`;
             } else {
                 // Fallback: calcular posición y mostrar snippet de código
                 try {
@@ -121,7 +94,7 @@ export function parseTypeScriptErrors(
                         const { line: compiledLine, column } =
                             getLineAndColumnFromOffset(
                                 compiledLines,
-                                diagnostic.start,
+                                diagnostic.pos,
                             );
 
                         // Extraer la línea donde está el error
@@ -150,13 +123,13 @@ export function parseTypeScriptErrors(
                         const lines = content.split('\n');
                         const { line, column } = getLineAndColumnFromOffset(
                             lines,
-                            diagnostic.start,
+                            diagnostic.pos,
                         );
                         help += ` | Línea ${line}, Columna ${column}`;
                     }
                 } catch {
                     // Último fallback: solo mostrar posición
-                    help += ` | Posición ${diagnostic.start}`;
+                    help += ` | Posición ${diagnostic.pos}`;
                 }
             }
         }
@@ -282,34 +255,20 @@ export function createUnifiedErrorMessage(
  * Crea un mensaje de error simplificado para modo normal
  */
 export function createSimpleErrorMessage(
-    diagnostics: typescript.Diagnostic[],
+    diagnostics: readonly Diagnostic[],
     _fileName: string,
 ): string {
     if (diagnostics.length === 0) return '';
 
     const firstDiagnostic = diagnostics[0];
     if (!firstDiagnostic) return '';
-    const message = typescript.flattenDiagnosticMessageText(
-        firstDiagnostic.messageText,
-        '\n',
-    );
+    const message = flattenDiagnosticMessage(firstDiagnostic, '\n');
 
     // Extraer solo la primera línea del mensaje para simplicidad
     const simplifiedMessage = message.split('\n')[0];
     let location = '';
-    if (firstDiagnostic.file && firstDiagnostic.start !== undefined) {
-        const sourceFile = firstDiagnostic.file;
-        // Verificar que el método getLineAndCharacterOfPosition existe (para compatibilidad con mocks)
-        if (typeof sourceFile.getLineAndCharacterOfPosition === 'function') {
-            try {
-                const lineAndChar = sourceFile.getLineAndCharacterOfPosition(
-                    firstDiagnostic.start,
-                );
-                location = ` (línea ${lineAndChar.line + 1})`;
-            } catch {
-                // Si falla, continuar sin información de ubicación
-            }
-        }
+    if (firstDiagnostic.startPosition) {
+        location = ` (línea ${firstDiagnostic.startPosition.line + 1})`;
     }
 
     const errorCount = diagnostics.length;
@@ -322,7 +281,7 @@ export function createSimpleErrorMessage(
  * Crea un mensaje de error detallado para modo verbose
  */
 export function createDetailedErrorMessage(
-    diagnostics: typescript.Diagnostic[],
+    diagnostics: readonly Diagnostic[],
     fileName: string,
     sourceCode?: string,
 ): string {
@@ -338,7 +297,7 @@ export function createDetailedErrorMessage(
  * Registra errores de TypeScript en el inventario usando el parser limpio
  */
 export function registerCleanTypeScriptErrors(
-    diagnostics: typescript.Diagnostic[],
+    diagnostics: readonly Diagnostic[],
     fileName: string,
     registerInventoryError: (
         file: string,

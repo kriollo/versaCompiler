@@ -95,7 +95,7 @@ export type typeConfig = {
  * El config es código del propio usuario (se carga con import()) y los
  * linters se lanzan con execa sin shell, así que esto no es una frontera de
  * seguridad: solo atrapa valores corruptos. `..`, rutas absolutas y binarios
- * del PATH (`eslint`, `/usr/local/bin/oxlint`) son legítimos (monorepos, etc.).
+ * del PATH (`/usr/local/bin/oxlint`) son legítimos (monorepos, etc.).
  */
 const MAX_CONFIG_SIZE = 1024 * 1024; // 1MB max config size
 // Letras y dígitos Unicode: rutas como `proyecto-ñ/` o `código/` son legítimas.
@@ -663,13 +663,6 @@ export default defineConfig({
         output: './public/css/output.css',
     },
     linter: [
-        {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './.eslintrc.json',
-            fix: false,
-            paths: ['src/'],
-        },
         {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',

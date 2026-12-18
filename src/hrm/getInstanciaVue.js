@@ -128,6 +128,7 @@ function getVue3RootComponent(selector = '#app') {
  * @returns {VueInstance|null} Instancia de Vue encontrada o null si no se encuentra
  */
 function getVueInstance(selector = '#app') {
+    /** @type {VueInstance|null} */
     let instance = null;
 
     // Intentar método 1: Desde elemento específico

@@ -223,13 +223,15 @@ interface VersaConfig {
 
 ```typescript
 interface LinterConfig {
-    name: 'eslint' | 'oxlint'; // Nombre del linter
+    name: 'oxlint'; // Nombre del linter
     bin: string; // Ruta al binario
     configFile: string; // Archivo de configuración del linter
     fix?: boolean; // Auto-fix errores
     paths?: string[]; // Rutas a analizar
 }
 ```
+
+> **Nota:** Solo se ejecuta `oxlint`. Las entradas con otro `name` se ignoran con una advertencia.
 
 > **Nota:** `build.bundlers` no está implementado (no genera bundles).
 
@@ -265,7 +267,7 @@ VersaCompiler puede compilar:
 
 - **Minificación**: OxcMinify para producción (elimina código muerto)
 - **Salida autocontenida**: en `--prod`, las dependencias de `node_modules` se copian a `<outDir>/vendor/` (copia, no bundling)
-- **Linting Dual**: ESLint y OxLint con múltiples formatos
+- **Linting**: OxLint con múltiples formatos
 - **TailwindCSS**: Compilación automática
 - **Source Maps**: Solo inline y solo para `.ts` en desarrollo, si el `tsconfig.json` tiene `sourceMap` o `inlineSourceMap`. No para `.vue`, no en `--prod` y nunca como archivos `.map` externos
 
@@ -677,19 +679,6 @@ CMD ["pnpm", "start"]
 }
 ```
 
-### eslint.config.js
-
-```javascript
-export default [
-    {
-        files: ['src/**/*.{js,ts,vue}'],
-        rules: {
-            // Reglas de ESLint
-        },
-    },
-];
-```
-
 ### .oxlintrc.json
 
 ```json
@@ -726,7 +715,7 @@ Error: Cannot compile TypeScript files
 Error: Linter binary not found
 ```
 
-**Solución**: Instalar las dependencias necesarias (`eslint`, `oxlint`)
+**Solución**: Instalar la dependencia necesaria (`oxlint`)
 
 ### Debug Mode
 

@@ -221,13 +221,6 @@ Array de configuraciones de linters. Usa `false` para deshabilitar todos:
 ```typescript
 linter: [
     {
-        name: 'eslint',
-        bin: './node_modules/.bin/eslint',
-        configFile: './eslint.config.js',
-        fix: false,
-        paths: ['src/'],
-    },
-    {
         name: 'oxlint',
         bin: './node_modules/.bin/oxlint',
         configFile: './.oxlintrc.json',
@@ -241,11 +234,13 @@ linter: [
 
 | Campo        | Tipo                   | Descripción                                |
 | ------------ | ---------------------- | ------------------------------------------ |
-| `name`       | `'eslint' \| 'oxlint'` | Identificador del linter                   |
+| `name`       | `'oxlint'`             | Identificador del linter                   |
 | `bin`        | `string`               | Ruta al ejecutable                         |
 | `configFile` | `string`               | Archivo de configuración del linter        |
 | `fix`        | `boolean`              | Si `true`, auto-corrige errores detectados |
 | `paths`      | `string[]`             | Rutas a analizar (ej: `['src/']`)          |
+
+> **Nota:** Solo se ejecuta `oxlint`. Las entradas con otro `name` se ignoran con una advertencia.
 
 ---
 
@@ -488,13 +483,6 @@ export default defineConfig({
         output: './public/css/output.css',
     },
     linter: [
-        {
-            name: 'eslint',
-            bin: './node_modules/.bin/eslint',
-            configFile: './eslint.config.js',
-            fix: false,
-            paths: ['src/'],
-        },
         {
             name: 'oxlint',
             bin: './node_modules/.bin/oxlint',
@@ -824,7 +812,6 @@ jobs:
 ### Archivos de Configuración Relacionados
 
 - `tsconfig.json`: Configuración de TypeScript
-- `eslint.config.js`: Configuración de ESLint
 - `.oxlintrc.json`: Configuración de OxLint
 - `tailwind.config.js`: Configuración de TailwindCSS
 
