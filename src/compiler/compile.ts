@@ -479,6 +479,8 @@ const COMPILATION_ENV_VARS = [
     'DEFINE',
     'MODE',
     'VENDOR',
+    // build.importVersion: cada --all trae un id nuevo; sin esto el cache dejaría ?v= viejos
+    'IMPORT_VERSION',
     'PATH_DIST',
 ] as const;
 

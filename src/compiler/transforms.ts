@@ -7,6 +7,7 @@ import { getModuleSubPath } from '../utils/module-resolver';
 
 import { applyClientEnv } from './client-env';
 import { analyzeAndFormatMultipleErrors } from './error-reporter';
+import { withImportVersion } from './import-version';
 import { integrityValidator } from './integrity-validator';
 import {
     getOptimizedAliasPath,
@@ -426,8 +427,14 @@ async function replaceAliasImportsAst(
             file,
             pathAlias,
         );
-        if (!resolved || resolved === moduleRequest) continue;
-        const newPath = await vendorize(resolved);
+        const target =
+            resolved && resolved !== moduleRequest
+                ? await vendorize(resolved)
+                : moduleRequest;
+        const newPath = isExternalModule(moduleRequest, pathAlias)
+            ? target
+            : withImportVersion(target);
+        if (newPath === moduleRequest) continue;
 
         const raw = code.slice(start, end);
         const literal = extractLiteralValue(raw);
@@ -461,8 +468,14 @@ async function replaceAliasImportsAst(
             file,
             pathAlias,
         );
-        if (!resolved || resolved === literal.value) continue;
-        const newPath = await vendorize(resolved);
+        const target =
+            resolved && resolved !== literal.value
+                ? await vendorize(resolved)
+                : literal.value;
+        const newPath = isExternalModule(literal.value, pathAlias)
+            ? target
+            : withImportVersion(target);
+        if (newPath === literal.value) continue;
 
         replacements.push({
             start,

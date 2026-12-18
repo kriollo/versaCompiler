@@ -28,6 +28,8 @@ export type ViteStyleConfig = {
     build?: {
         outDir?: string;
         bundlers?: BundlerEntry[] | false;
+        /** `?v=<id>` en los imports del proyecto en cada `--all` (rompe caché del navegador/CDN). */
+        importVersion?: boolean;
     };
     resolve?: {
         alias?: ViteStyleAlias;
@@ -83,6 +85,8 @@ export type typeConfig = {
     hmrExclude?: string[];
     define?: Record<string, string>;
     vendor?: boolean;
+    /** `?v=<id>` en los imports del proyecto en cada `--all` (rompe caché del navegador/CDN). */
+    importVersion?: boolean;
 };
 
 /**
@@ -435,6 +439,7 @@ function normalizeConfig(input: any): typeConfig {
         hmrExclude: viteConfig?.hmrExclude,
         define: viteConfig?.define,
         vendor: viteConfig?.vendor,
+        importVersion: viteConfig?.build?.importVersion,
     };
 }
 
@@ -545,6 +550,8 @@ export async function readConfig(): Promise<boolean> {
         env.HMR_EXCLUDE = JSON.stringify(tsConfig?.hmrExclude ?? []);
         env.DEFINE = JSON.stringify(tsConfig?.define ?? {});
         env.VENDOR = tsConfig?.vendor === false ? 'false' : 'true';
+        env.IMPORT_VERSION_ENABLED =
+            tsConfig?.importVersion === true ? 'true' : 'false';
         if (tsConfig?.hmrExclude && tsConfig.hmrExclude.length > 0) {
             logger.info(
                 `[HMR] Exclusiones activas: ${JSON.stringify(tsConfig.hmrExclude)}`,

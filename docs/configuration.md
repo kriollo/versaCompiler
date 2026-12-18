@@ -98,6 +98,22 @@ build: {
 
 Directorio donde se escriben los archivos compilados. Se crea automáticamente si no existe.
 
+#### `build.importVersion` _(opcional, por defecto `false`)_
+
+Agrega `?v=<id>` a los imports de los módulos del proyecto (estáticos, re-exports e `import()` con literal) para que el navegador y los proxies/CDN (por ejemplo Cloudflare) no sirvan módulos viejos después de compilar. Los archivos compilados no llevan hash en el nombre, así que sin esta opción solo el módulo de entrada rompe caché.
+
+```typescript
+build: {
+    outDir: './public',
+    importVersion: true,
+},
+```
+
+- Cada `--all` genera un id nuevo y lo guarda en `node_modules/.cache/versacompiler/import-version`; `-w` y `-f` reutilizan el último id para no mezclar versiones. Sin un `--all` previo, no versionan.
+- No se versionan los módulos externos ni los de `vendor` (las librerías copiadas se importan entre sí sin versión; versionarlas crearía dos instancias, por ejemplo dos Vue). Tampoco los imports que ya traen `?` o `#`, ni los `import()` con template literal.
+- En módulos ES `/x.js?v=1` y `/x.js` son **instancias distintas**. Si una página carga un módulo compilado con `<script type="module" src="...">` sin `?v=`, y otro módulo lo importa con `?v=`, su estado se duplica. Carga desde HTML solo el punto de entrada, o usa el mismo id (lee el archivo `import-version`).
+- Complemento recomendado en el servidor: `Cache-Control: no-cache` para `.js` y `.css`, de modo que el módulo de entrada siempre se revalide.
+
 > **Nota:** VersaCompiler compila archivo a archivo y **no hace bundling**. La opción `build.bundlers` existe en el tipo de configuración pero **no está implementada**: no genera ningún bundle, así que no la uses. Si necesitas un bundle, usa un bundler externo (Rollup, esbuild, Vite) sobre `outDir`.
 
 ---

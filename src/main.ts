@@ -290,6 +290,20 @@ async function main() {
         if (argv.mode) env.MODE = argv.mode;
         else delete env.MODE;
         env.isALL = argv.all ? 'true' : 'false';
+        // Antes de crear workers: heredan process.env al nacer
+        const { resolveImportVersion } = await import(
+            './compiler/import-version'
+        );
+        env.IMPORT_VERSION = resolveImportVersion({
+            enabled: env.IMPORT_VERSION_ENABLED === 'true',
+            fullBuild: Boolean(argv.all),
+            cacheDir: path.join(
+                process.cwd(),
+                'node_modules',
+                '.cache',
+                'versacompiler',
+            ),
+        });
         env.TAILWIND =
             argv.tailwind === undefined ? 'true' : String(argv.tailwind);
         env.ENABLE_LINTER = String(argv.linter);
