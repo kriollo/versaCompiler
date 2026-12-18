@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.2.1] - 2026-12-18
+
+### 🐛 Correcciones
+
+- **`build.importVersion` con imports relativos.** La validación de imports y el grafo de dependencias (HMR) buscaban el archivo con el query incluido (`./foo.js?v=…`) y reportaban «no existe el archivo importado». Ahora se resuelve la ruta sin `?query` ni `#hash`, lo que también corrige imports como `./x.css.js?inline`.
+
 ## [3.2.0] - 2026-12-18
 
 Versión estable de la línea 3.2: TypeScript 7.1 oficial (7.1.2) en lugar de la RC.
