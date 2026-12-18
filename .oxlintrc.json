@@ -36,6 +36,7 @@
         "global": "readonly"
     },
     "rules": {
+        "unicorn/require-module-specifiers": "off",
         "for-direction": "error",
         "no-async-promise-executor": "error",
         "no-case-declarations": "error",
