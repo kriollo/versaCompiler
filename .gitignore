@@ -12,3 +12,5 @@ test-results/*
 temp/*
 testProjects/*
 testProjectsCompiled/*
+# Documentos de trabajo del flujo ODD (no forman parte del paquete)
+odd/
