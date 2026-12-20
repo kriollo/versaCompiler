@@ -43,12 +43,16 @@ describe('API programática (build / compile)', () => {
         // En Windows los procesos de TypeScript bloquean la carpeta (EBUSY al borrarla)
         closeTypeScriptApi();
         await resetProjectTypeChecker();
-        rmSync(dir, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 200,
-        });
+        try {
+            rmSync(dir, {
+                recursive: true,
+                force: true,
+                maxRetries: 10,
+                retryDelay: 200,
+            });
+        } catch {
+            // Windows puede mantener bloqueada la carpeta temporal (EBUSY); queda en %TEMP%
+        }
     });
 
     it('build() compila el proyecto y devuelve true', async () => {

@@ -20,12 +20,16 @@ describe('regresiones HMR 3.0.x', () => {
         invalidateConfigCache();
         closeTypeScriptApi(); // en Windows el proceso de TypeScript bloquea la carpeta (EBUSY)
         if (dir)
-            rmSync(dir, {
-                recursive: true,
-                force: true,
-                maxRetries: 10,
-                retryDelay: 200,
-            });
+            try {
+                rmSync(dir, {
+                    recursive: true,
+                    force: true,
+                    maxRetries: 10,
+                    retryDelay: 200,
+                });
+            } catch {
+                // Windows puede mantener bloqueada la carpeta temporal (EBUSY); queda en %TEMP%
+            }
         dir = undefined;
     });
 

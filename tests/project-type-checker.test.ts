@@ -74,12 +74,16 @@ describe('project-type-checker (-t como vue-tsc)', () => {
     afterAll(async () => {
         process.chdir(original);
         await resetProjectTypeChecker();
-        rmSync(dir, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 200,
-        });
+        try {
+            rmSync(dir, {
+                recursive: true,
+                force: true,
+                maxRetries: 10,
+                retryDelay: 200,
+            });
+        } catch {
+            // Windows puede mantener bloqueada la carpeta temporal (EBUSY); queda en %TEMP%
+        }
     });
 
     it('defineModel no da error (antes: TS2558 sobre el _useModel compilado)', async () => {

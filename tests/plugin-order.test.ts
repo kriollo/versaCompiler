@@ -61,12 +61,16 @@ afterAll(async () => {
     // En Windows los procesos de TypeScript bloquean la carpeta (EBUSY al borrarla)
     closeTypeScriptApi();
     await resetProjectTypeChecker();
-    rmSync(dir, {
-        recursive: true,
-        force: true,
-        maxRetries: 10,
-        retryDelay: 200,
-    });
+    try {
+        rmSync(dir, {
+            recursive: true,
+            force: true,
+            maxRetries: 10,
+            retryDelay: 200,
+        });
+    } catch {
+        // Windows puede mantener bloqueada la carpeta temporal (EBUSY); queda en %TEMP%
+    }
 });
 
 it('un plugin pre ve el fuente TS y uno normal el JS compilado', async () => {
