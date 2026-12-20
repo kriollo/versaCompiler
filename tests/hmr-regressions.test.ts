@@ -57,7 +57,7 @@ console.log(editorKey);
             false,
         );
         expect(error).toBeNull();
-        const components = /components:\s*\{([^}]*)\}/.exec(data!)![1]!;
+        const components = /\.components = \{([^}]*)\}/.exec(data!)![1]!;
         expect(components).toContain('Editor');
         expect(components).not.toContain('editorKey');
     });

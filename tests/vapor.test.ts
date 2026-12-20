@@ -394,7 +394,7 @@ describe('Producción sin rutas absolutas', () => {
 
     it('en dev se mantienen __file y el atributo HMR', async () => {
         const res = await preCompileVue(sfc, file, false);
-        expect(res.data).toContain(`__file: ${JSON.stringify(file)}`);
+        expect(res.data).toContain(`__file = ${JSON.stringify(file)}`);
         expect(res.data).toContain('data-versa-hmr-component');
     });
 });
@@ -432,5 +432,34 @@ module.exports = { ...real, compileScript(...a) { globalThis.__proyectoCompilo =
             process.chdir(prev);
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('VDOM: ensamblado con genDefaultAs', () => {
+    const file = join(process.cwd(), 'src/Opts.vue');
+    const cases = {
+        'export default de una variable': `<script>\nconst opts = { data() { return { a: 1 }; } };\nexport default opts;\n</script>\n<template><p>{{ a }}</p></template>`,
+        'export default defineComponent': `<script lang="ts">\nimport { defineComponent } from 'vue';\nexport default defineComponent({ name: 'Propio', data: () => ({ a: 1 }) });\n</script>\n<template><p>{{ a }}</p></template>`,
+        'script setup': `<script setup lang="ts">\nconst a = 1;\n</script>\n<template><p>{{ a }}</p></template>`,
+        'solo template': `<template><p>x</p></template>`,
+    };
+    for (const [name, code] of Object.entries(cases)) {
+        it(`${name}: un solo export default, con render y __name`, async () => {
+            for (const prod of [false, true]) {
+                const res = await preCompileVue(code, file, prod);
+                expect(res.error).toBeNull();
+                expect(res.data!.match(/\bexport\s+default\b/g)).toHaveLength(1);
+                expect(res.data).toMatch(/Opts_component\.render\s*=/);
+                expect(res.data).toContain('__name');
+            }
+        });
+    }
+    it('respeta el name y components propios', async () => {
+        const res = await preCompileVue(
+            cases['export default defineComponent'],
+            file,
+            true,
+        );
+        expect(res.data).toContain("name: 'Propio'");
     });
 });

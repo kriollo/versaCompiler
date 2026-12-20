@@ -525,6 +525,10 @@ export const preCompileVue = async (
         let scriptContent: string;
         let scriptLang: 'ts' | 'js' = 'js';
         let scriptBindings: any | undefined;
+        // Variable del componente: compileScript la emite con `genDefaultAs` (VDOM y Vapor)
+        const componentName = isVapor
+            ? VAPOR_COMPONENT_VAR
+            : `${fileName.replace(/[^a-zA-Z0-9_$]/g, '').replace(/^[0-9]/, '_$&') || 'component'}_component`;
         let scriptType: 'script' | 'scriptSetup' | undefined;
         if (descriptor.script || descriptor.scriptSetup) {
             scriptType = descriptor.script ? 'script' : 'scriptSetup';
@@ -537,12 +541,8 @@ export const preCompileVue = async (
                 sourceMap: !isProd,
                 inlineTemplate: false, // Siempre compilar por separado para tener control
                 propsDestructure: true,
-                ...(isVapor
-                    ? {
-                          vapor: true,
-                          genDefaultAs: VAPOR_COMPONENT_VAR,
-                      }
-                    : {}),
+                genDefaultAs: componentName,
+                ...(isVapor ? { vapor: true } : {}),
                 templateOptions: {
                     compilerOptions: {
                         mode: 'module',
@@ -589,7 +589,7 @@ export const preCompileVue = async (
             scriptContent = `const ${VAPOR_COMPONENT_VAR} = { __vapor: true, __name: ${JSON.stringify(fileName)}${isProd ? '' : `, __file: ${JSON.stringify(source)}`} };`;
             scriptLang = 'js';
         } else {
-            scriptContent = 'export default {};';
+            scriptContent = `const ${componentName} = {};`;
             scriptLang = 'js';
         }
 
@@ -866,15 +866,6 @@ export const preCompileVue = async (
             ${finalCompiledScript.content}
             ${finalCompiledTemplate.code}
         `; // Sanitizar el nombre del archivo para crear un nombre de variable JavaScript válido
-            const sanitizedFileName =
-                fileName
-                    .replace(/[^a-zA-Z0-9_$]/g, '')
-                    .replace(/^[0-9]/, '_$&') || 'component';
-            const componentName = `${sanitizedFileName}_component`; // Verificar si ya existe una propiedad 'name' en el output
-            const hasNameProperty = /name\s*:\s*['"`]/.test(output);
-
-            // Verificar si ya existe una propiedad 'components' en el output
-            const hasComponentsProperty = /components\s*:\s*\{/.test(output);
             // Solo los imports de .vue que el template usa: un `import { KEY } from
             // './X.vue'` no es un componente y, evaluado en el top-level, rompe (TDZ)
             // cuando X.vue también importa este archivo
@@ -887,58 +878,6 @@ export const preCompileVue = async (
             const registered = usedSet
                 ? components.filter(c => usedSet.has(pascal(c)))
                 : components;
-
-            const exportComponent = `
-                ${isProd ? '' : `__file: ${JSON.stringify(source)},`}
-                __name: ${JSON.stringify(fileName)},
-                ${hasNameProperty ? '' : `name: '${fileName}',`}
-                ${
-                    hasComponentsProperty
-                        ? ''
-                        : `components: {
-                    ${registered.join(',\n                    ')}
-                },`
-                }
-            `;
-
-            // MEJORAR: Manejo más robusto de export default
-            if (output.includes('export default {')) {
-                output = output.replace(
-                    'export default {',
-                    `const ${componentName} = {
-                \n${exportComponent}
-                `,
-                );
-            } else if (output.includes('export default defineComponent({')) {
-                output = output.replace(
-                    'export default defineComponent({',
-                    `const ${componentName} = defineComponent({
-                \n${exportComponent}
-                `,
-                );
-            } else if (
-                output.includes(
-                    'const default = /*@__PURE__*/_defineComponent({',
-                )
-            ) {
-                output = output.replace(
-                    'const default = /*@__PURE__*/_defineComponent({',
-                    `const ${componentName} = /*@__PURE__*/_defineComponent({
-                \n${exportComponent}
-                `,
-                );
-            } else if (
-                output.includes(
-                    'export default /*@__PURE__*/_defineComponent({',
-                )
-            ) {
-                output = output.replace(
-                    'export default /*@__PURE__*/_defineComponent({',
-                    `const ${componentName} = /*@__PURE__*/_defineComponent({
-                \n${exportComponent}
-                `,
-                );
-            }
 
             // MEJORAR: Manejo más robusto de render function
             if (output.includes('export function render')) {
@@ -959,7 +898,12 @@ export const preCompileVue = async (
                 );
             }
 
+            // name/components del propio script ganan (como cuando iban primero en el literal)
             const finishComponent = `
+            ${isProd ? '' : `${componentName}.__file = ${JSON.stringify(source)};`}
+            if (!${componentName}.__name) ${componentName}.__name = ${JSON.stringify(fileName)};
+            if (!${componentName}.name) ${componentName}.name = ${JSON.stringify(fileName)};
+            if (!${componentName}.components) ${componentName}.components = { ${registered.join(', ')} };
             ${hasRenderFunction ? `${componentName}.render = render_${componentName};` : ''}
             ${scopeId ? `${componentName}.__scopeId = '${scopeId}';` : ''}
             ${!isProd ? `${componentName}.__hmrId = ${JSON.stringify(id)};` : ''}
