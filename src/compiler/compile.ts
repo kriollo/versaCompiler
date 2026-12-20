@@ -8,7 +8,6 @@ import {
     unlink,
     writeFile,
 } from 'node:fs/promises';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
 const { argv, cwd, env } = process;
@@ -2922,124 +2921,24 @@ export async function initCompileAll(): Promise<boolean> {
             filesToCompile.push(file);
         }
 
-        // ✨ OPTIMIZACIÓN: Determinar concurrencia basada en CPUs y tipo de operación
-        let cpuCount = os.cpus().length;
+        // Tareas en vuelo, no hilos: compilar corre en el hilo principal (oxc, compiler-sfc), así
+        // que más de unas pocas solo suma memoria. Medido en versaTodo (87) y versaWYSDTE (179):
+        // el tiempo es el mismo con 4 que con 40; la memoria sube de 300 a 380 MB.
         const fileCount = filesToCompile.length;
-
-        // ✅ FIX: En algunos entornos (Docker, VMs), os.cpus() retorna 1
-        // Establecer un mínimo razonable basado en el tipo de sistema
-        if (cpuCount < 4) {
-            // Probablemente un contenedor o VM mal configurado
-            // Usar un valor conservador pero razonable
-            cpuCount = 4;
-            if (env.VERBOSE === 'true') {
-                logger.warn(
-                    `⚠️  Solo se detectó ${os.cpus().length} CPU. Usando ${cpuCount} hilos por defecto.`,
-                );
-            }
-        }
-
-        // ✅ OVERRIDE MANUAL: Permitir al usuario forzar un número de hilos
-        if (process.env.VERSACOMPILER_MAX_THREADS) {
-            const envThreads = parseInt(
-                process.env.VERSACOMPILER_MAX_THREADS,
-                10,
-            );
-            if (!isNaN(envThreads) && envThreads > 0) {
-                cpuCount = envThreads;
-                if (env.VERBOSE === 'true') {
-                    logger.info(
-                        `🔧 Usando ${cpuCount} hilos (variable de entorno VERSACOMPILER_MAX_THREADS)`,
-                    );
-                }
-            }
-        }
-
-        // Obtener memoria total del sistema (no solo heap)
-        const totalMemoryMB = os.totalmem() / (1024 * 1024);
-        const freeMemoryMB = os.freemem() / (1024 * 1024);
-        const memoryUsagePercent =
-            ((totalMemoryMB - freeMemoryMB) / totalMemoryMB) * 100;
-
-        let maxConcurrency: number;
-
-        // ✅ ESTRATEGIA AGRESIVA: Usar TODOS los cores disponibles por defecto
-        // La compilación de archivos es I/O bound, no CPU bound, así que podemos ser agresivos
-        if (memoryUsagePercent > 90) {
-            // Solo si la memoria del SISTEMA está al 90%, reducir hilos
-            maxConcurrency = Math.max(4, Math.floor(cpuCount * 0.5));
-        } else if (fileCount < 5) {
-            // Muy pocos archivos: no tiene sentido más hilos que archivos
-            maxConcurrency = fileCount;
-        } else if (fileCount < 20) {
-            // Pocos archivos: usar todos los CPUs
-            maxConcurrency = cpuCount;
-        } else if (fileCount < 50) {
-            // Archivos moderados: 1.5x los CPUs (I/O permite más hilos)
-            maxConcurrency = Math.floor(cpuCount * 1.5);
-        } else if (fileCount < 200) {
-            // Muchos archivos: 2x los CPUs
-            maxConcurrency = cpuCount * 2;
-        } else {
-            // Proyectos grandes: máxima concurrencia
-            maxConcurrency = Math.min(cpuCount * 3, 48);
-        }
-
-        // ✅ GARANTIZAR MÍNIMO RAZONABLE: Nunca menos de 4 hilos en proyectos > 10 archivos
-        if (fileCount > 10 && maxConcurrency < 4) {
-            maxConcurrency = 4;
-            if (env.VERBOSE === 'true') {
-                logger.info(
-                    `⚡ Ajustando a mínimo de 4 hilos para proyecto de ${fileCount} archivos`,
-                );
-            }
-        }
+        const envThreads = parseInt(
+            process.env.VERSACOMPILER_MAX_THREADS ?? '',
+            10,
+        );
+        const maxConcurrency = Math.max(
+            1,
+            Math.min(fileCount, envThreads > 0 ? envThreads : 8),
+        );
 
         // Fase 5: Configurando workers y precargando módulos
         progressManager.updateProgress('⚙️ Configurando workers...');
-
-        // ✅ Logging mejorado con información de recursos
         logger.info(
-            `🚀 Compilando ${fileCount} archivos con concurrencia optimizada (${maxConcurrency} hilos)...`,
+            `🚀 Compilando ${fileCount} archivos (${maxConcurrency} en paralelo)...`,
         );
-
-        // ✅ SIEMPRE mostrar info de CPUs/memoria para detectar problemas
-        logger.info(
-            `   📊 CPUs detectados: ${os.cpus().length} (usando: ${cpuCount})`,
-        );
-        logger.info(
-            `   💾 Memoria libre: ${freeMemoryMB.toFixed(0)}MB / ${totalMemoryMB.toFixed(0)}MB (${(100 - memoryUsagePercent).toFixed(1)}% libre)`,
-        );
-        logger.info(
-            `   ⚡ Hilos configurados: ${maxConcurrency} (${(maxConcurrency / cpuCount).toFixed(1)}x CPUs)`,
-        );
-
-        // ⚠️ Warning si los hilos son muy pocos para el tamaño del proyecto
-        const optimalThreads = Math.min(cpuCount * 2, 24);
-        if (fileCount > 50 && maxConcurrency < optimalThreads * 0.5) {
-            const chalkLib = await loadChalk();
-            logger.warn(
-                chalkLib.yellow(
-                    `⚠️  Solo se usarán ${maxConcurrency} hilos para ${fileCount} archivos.`,
-                ),
-            );
-            logger.info(
-                chalkLib.yellow(
-                    `   💡 Tip: export VERSACOMPILER_MAX_THREADS=${optimalThreads}`,
-                ),
-            );
-        }
-
-        // ⚠️ ADVERTENCIA: Si los hilos son muy bajos para el tamaño del proyecto
-        if (fileCount > 50 && maxConcurrency < 8) {
-            logger.warn(
-                `⚠️  Solo se usarán ${maxConcurrency} hilos para ${fileCount} archivos.`,
-            );
-            logger.warn(
-                `   💡 Tip: Establece VERSACOMPILER_MAX_THREADS para forzar más hilos:`,
-            );
-            logger.warn(`   💡 export VERSACOMPILER_MAX_THREADS=16`);
-        }
 
         // Precargar módulos ANTES de iniciar la compilación concurrente
         // Esto evita que múltiples hilos intenten cargar node:crypto simultáneamente

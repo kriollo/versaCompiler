@@ -447,7 +447,7 @@ export const preCompileVue = async (
         // El compiler-sfc del proyecto (como Vite): el código generado tiene que calzar con SU
         // runtime (p. ej. Vue 3.5 en proyectos que aún no migran), no con el Vue de VersaCompiler.
         const projectVueForVdom = getProjectVueCompiler();
-        let compiler: any = /^3\./.test(projectVueForVdom?.version ?? '')
+        let compiler: any = projectVueForVdom?.version?.startsWith('3.')
             ? projectVueForVdom!.compiler
             : vueCompiler;
         let isVapor = false;
