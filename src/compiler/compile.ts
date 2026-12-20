@@ -485,8 +485,6 @@ const COMPILATION_ENV_VARS = [
 
 class SmartCompilationCache {
     private cache = new Map<string, SmartCacheEntry>();
-    private readonly maxEntries = 200; // Reducido para tests de estrés
-    private readonly maxMemory = 50 * 1024 * 1024; // 50MB límite (reducido)
     private currentMemoryUsage = 0;
 
     // Cache para dependencyHash con TTL de 5 minutos para evitar stat() redundantes
@@ -747,103 +745,14 @@ class SmartCompilationCache {
                 size: stats.size,
             };
 
-            // Aplicar límites de memoria y entradas antes de agregar
-            this.evictIfNeeded(entry.size);
-
+            // Sin límite de entradas: cada una son unos cientos de bytes (hashes, no código), y
+            // desalojar hacía que un proyecto de más de 160 archivos nunca tuviera cache completo.
             this.cache.set(filePath, entry);
             this.currentMemoryUsage += entry.size;
         } catch (error) {
             // Si hay error, no cachear
             console.warn(`Warning: No se pudo cachear ${filePath}:`, error);
         }
-    } /**
-     * Aplica política LRU para liberar espacio
-     */
-    private evictIfNeeded(newEntrySize: number): void {
-        // Verificar límite de entradas más agresivamente
-        while (this.cache.size >= this.maxEntries * 0.8) {
-            // Limpiar cuando llegue al 80%
-            this.evictLRU();
-        }
-
-        // Verificar límite de memoria más agresivamente
-        while (
-            this.currentMemoryUsage + newEntrySize > this.maxMemory * 0.8 && // Limpiar cuando llegue al 80%
-            this.cache.size > 0
-        ) {
-            this.evictLRU();
-        }
-
-        // Eviction adicional si la memoria total del proceso es alta
-        const memUsage = process.memoryUsage();
-        const heapUsedMB = memUsage.heapUsed / (1024 * 1024);
-
-        if (heapUsedMB > 200 && this.cache.size > 50) {
-            // Si heap > 200MB, limpiar más agresivamente
-            const entriesToRemove = Math.min(this.cache.size - 50, 10);
-            for (let i = 0; i < entriesToRemove; i++) {
-                this.evictLRU();
-            }
-        }
-    } /**
-     * Elimina la entrada menos recientemente usada
-     */
-    private evictLRU(): void {
-        let oldestKey = '';
-        let oldestTime = Infinity;
-
-        for (const [key, entry] of this.cache) {
-            if (entry.lastUsed < oldestTime) {
-                oldestTime = entry.lastUsed;
-                oldestKey = key;
-            }
-        }
-
-        if (oldestKey) {
-            const entry = this.cache.get(oldestKey);
-            if (entry) {
-                this.currentMemoryUsage -= entry.size;
-                this.cache.delete(oldestKey);
-                // Podar el grafo de dependencias para evitar entradas obsoletas
-                this.pruneDependencyGraph(oldestKey);
-            }
-        }
-    }
-
-    /**
-     * Elimina entradas obsoletas del grafo de dependencias para un archivo
-     */
-    private pruneDependencyGraph(filePath: string): void {
-        const deps = this.dependencyGraph.get(filePath);
-        if (deps) {
-            for (const dep of deps) {
-                const reverseDeps = this.reverseDependencyGraph.get(dep);
-                if (reverseDeps) {
-                    reverseDeps.delete(filePath);
-                    if (reverseDeps.size === 0) {
-                        this.reverseDependencyGraph.delete(dep);
-                    }
-                }
-            }
-            this.dependencyGraph.delete(filePath);
-        }
-    }
-
-    /**
-     * Método público para limpiar entradas del cache cuando sea necesario
-     */
-    public cleanOldEntries(maxEntriesToRemove: number = 20): number {
-        let removedCount = 0;
-        for (let i = 0; i < maxEntriesToRemove && this.cache.size > 0; i++) {
-            const sizeBefore = this.cache.size;
-            this.evictLRU();
-            if (this.cache.size < sizeBefore) {
-                removedCount++;
-            } else {
-                break; // No se pudo remover más entradas
-            }
-        }
-        return removedCount;
     }
 
     /**
@@ -1115,14 +1024,14 @@ class SmartCompilationCache {
 
 // Instancia global del cache inteligente
 const smartCache = new SmartCompilationCache();
-const CACHE_DIR = path.join(
-    path.resolve(env.PATH_PROY || cwd(), 'compiler'),
-    '.cache',
-);
-const CACHE_FILE = path.join(CACHE_DIR, 'versacompile-cache.json');
+// Por proyecto, no dentro del paquete del compilador: con `link:` o una instalación compartida,
+// todos los proyectos pisaban el mismo archivo (las claves son rutas relativas iguales).
+const cacheDir = () =>
+    path.join(cwd(), 'node_modules', '.cache', 'versacompiler');
+const cacheFile = () => path.join(cacheDir(), 'versacompile-cache.json');
 
 async function loadCache() {
-    await smartCache.load(CACHE_FILE);
+    await smartCache.load(cacheFile());
 
     // ✨ ISSUE #3: Iniciar vigilancia de dependencias en modo watch
     if (
@@ -1135,7 +1044,7 @@ async function loadCache() {
 }
 
 async function saveCache() {
-    await smartCache.save(CACHE_FILE, CACHE_DIR);
+    await smartCache.save(cacheFile(), cacheDir());
     flushOutputManifest();
 }
 
@@ -2786,8 +2695,6 @@ async function compileWithConcurrencyLimit(
     let hasShownInitialProgress = false;
 
     // Contador para limpieza periódica de memoria
-    let compilationCounter = 0;
-    const CLEANUP_INTERVAL = 20; // Limpiar cada 20 compilaciones
 
     // Función para mostrar progreso
     function showProgress() {
@@ -2854,39 +2761,6 @@ async function compileWithConcurrencyLimit(
                 }
 
                 completed++;
-                compilationCounter++; // Limpieza periódica de memoria
-                if (compilationCounter % CLEANUP_INTERVAL === 0) {
-                    // Forzar garbage collection si está disponible
-                    try {
-                        if (typeof (globalThis as any).gc === 'function') {
-                            (globalThis as any).gc();
-                        }
-                    } catch {
-                        // gc no disponible, continuar normalmente
-                    }
-
-                    // Limpiar cache si la memoria es alta
-                    const memUsage = process.memoryUsage();
-                    const heapUsedMB = memUsage.heapUsed / (1024 * 1024);
-                    if (heapUsedMB > 300) {
-                        // Si el heap supera 300MB
-                        const cacheEntries = smartCache.getStats().entries;
-                        if (cacheEntries > 50) {
-                            console.log(
-                                `[Memory] Heap alto (${heapUsedMB.toFixed(1)}MB), limpiando cache...`,
-                            );
-                            // Limpiar entradas más antiguas del cache
-                            const removedEntries =
-                                smartCache.cleanOldEntries(20);
-                            if (removedEntries > 0) {
-                                console.log(
-                                    `[Memory] Se removieron ${removedEntries} entradas del cache`,
-                                );
-                            }
-                        }
-                    }
-                }
-
                 showProgress();
                 return result;
             } catch (error) {
