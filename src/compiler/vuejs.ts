@@ -399,7 +399,12 @@ export const preCompileVue = async (
         // --- Modo Vapor (Vue 3.6) ---------------------------------------
         // Se detecta antes de inyectar HMR: en Vapor no se inyecta
         // `versaComponentKey` ni `:key` (el HMR usa __VUE_HMR_RUNTIME__).
-        let compiler: any = vueCompiler;
+        // El compiler-sfc del proyecto (como Vite): el código generado tiene que calzar con SU
+        // runtime (p. ej. Vue 3.5 en proyectos que aún no migran), no con el Vue de VersaCompiler.
+        const projectVueForVdom = getProjectVueCompiler();
+        let compiler: any = /^3\./.test(projectVueForVdom?.version ?? '')
+            ? projectVueForVdom!.compiler
+            : vueCompiler;
         let isVapor = false;
         let descriptor: any;
         let errors: any[];

@@ -6,7 +6,11 @@ import {
     cleanExpiredVueHMRCache,
 } from '../src/compiler/vuejs';
 
-import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, it, beforeAll, afterAll, beforeEach, afterEach, expect, vi } from 'vitest';
 
 // Mocks
 vi.mock('vue/compiler-sfc', () => ({
@@ -41,6 +45,19 @@ import { parser } from '../src/compiler/parser';
 const vueCompiler = vCompiler as any;
 
 describe('Vue.js Compiler', () => {
+    // Sin `vue` en el cwd: preCompileVue usa el compiler-sfc del proyecto si existe, y aquí se
+    // prueba con el mock del que trae VersaCompiler.
+    const cwdOriginal = process.cwd();
+    let sinVue: string;
+    beforeAll(() => {
+        sinVue = mkdtempSync(join(tmpdir(), 'versa-sin-vue-'));
+        process.chdir(sinVue);
+    });
+    afterAll(() => {
+        process.chdir(cwdOriginal);
+        rmSync(sinVue, { recursive: true, force: true });
+    });
+
     beforeEach(() => {
         vi.clearAllMocks();
         // Clear cache before each test

@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { env } from 'node:process';
@@ -389,5 +396,41 @@ describe('Producción sin rutas absolutas', () => {
         const res = await preCompileVue(sfc, file, false);
         expect(res.data).toContain(`__file: ${JSON.stringify(file)}`);
         expect(res.data).toContain('data-versa-hmr-component');
+    });
+});
+
+describe('Compatibilidad: compiler-sfc del proyecto (Vue 3.5)', () => {
+    it('los SFC VDOM se compilan con el vue/compiler-sfc del proyecto, no con el del compilador', async () => {
+        const dir = realpathSync(mkdtempSync(join(tmpdir(), 'versa-vue35-')));
+        const real = createRequire(import.meta.url).resolve('vue/compiler-sfc');
+        mkdirSync(join(dir, 'node_modules/vue/compiler-sfc'), {
+            recursive: true,
+        });
+        writeFileSync(
+            join(dir, 'node_modules/vue/package.json'),
+            '{ "name": "vue", "version": "3.5.47" }',
+        );
+        writeFileSync(
+            join(dir, 'node_modules/vue/compiler-sfc/index.js'),
+            `const real = require(${JSON.stringify(real)});
+module.exports = { ...real, compileScript(...a) { globalThis.__proyectoCompilo = (globalThis.__proyectoCompilo ?? 0) + 1; return real.compileScript(...a); } };`,
+        );
+        writeFileSync(join(dir, 'package.json'), '{ "name": "p" }');
+        const prev = process.cwd();
+        process.chdir(dir);
+        try {
+            (globalThis as any).__proyectoCompilo = 0;
+            expect(getProjectVueCompiler()?.version).toBe('3.5.47');
+            const res = await preCompileVue(
+                `<script setup>\nconst a = 1;\n</script>\n<template><p>{{ a }}</p></template>`,
+                join(dir, 'src/A.vue'),
+                false,
+            );
+            expect(res.error).toBeNull();
+            expect((globalThis as any).__proyectoCompilo).toBe(1);
+        } finally {
+            process.chdir(prev);
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
