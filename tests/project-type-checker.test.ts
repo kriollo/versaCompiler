@@ -31,7 +31,12 @@ describe('project-type-checker (-t como vue-tsc)', () => {
     const original = process.cwd();
 
     beforeAll(async () => {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, {
+            recursive: true,
+            force: true,
+            maxRetries: 10,
+            retryDelay: 200,
+        });
         write(
             'tsconfig.json',
             JSON.stringify({
@@ -69,7 +74,12 @@ describe('project-type-checker (-t como vue-tsc)', () => {
     afterAll(async () => {
         process.chdir(original);
         await resetProjectTypeChecker();
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, {
+            recursive: true,
+            force: true,
+            maxRetries: 10,
+            retryDelay: 200,
+        });
     });
 
     it('defineModel no da error (antes: TS2558 sobre el _useModel compilado)', async () => {
@@ -123,7 +133,7 @@ describe('project-type-checker (-t como vue-tsc)', () => {
         await resetProjectTypeChecker();
         const porArchivo = (await checkWholeProject())!;
         const conError = [...porArchivo.keys()]
-            .map(f => path.relative(dir, f))
+            .map(f => path.relative(dir, f).replace(/\\/g, '/'))
             .sort();
         // otro/fuera.ts no está en el include: el worker nuevo no lo tiene como raíz extra
         expect(conError).toEqual([

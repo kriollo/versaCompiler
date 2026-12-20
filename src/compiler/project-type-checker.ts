@@ -97,5 +97,17 @@ export async function resetProjectTypeChecker(): Promise<void> {
     todo = null;
     for (const p of pendientes.values()) p.reject(new Error('reset'));
     pendientes.clear();
-    if (actual) await actual.terminate();
+    if (!actual) return;
+    // Primero cierra el proceso de TypeScript (terminate() no lo mata); máximo 2 s
+    const id = siguienteId++;
+    const cerrado = new Promise<void>(resolve => {
+        pendientes.set(id, { resolve, reject: () => resolve() });
+        actual.postMessage({ id, type: 'close' });
+    });
+    await Promise.race([
+        cerrado,
+        new Promise(resolve => setTimeout(resolve, 2000).unref()),
+    ]);
+    pendientes.delete(id);
+    await actual.terminate();
 }

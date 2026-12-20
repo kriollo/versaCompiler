@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +30,8 @@ describe('file-watcher - cleanOutputDir', () => {
     const prevCwd = process.cwd();
 
     beforeEach(async () => {
-        proj = mkdtempSync(join(tmpdir(), 'versa-clean-'));
+        // realpath: en macOS tmpdir es /var → /private/var y process.cwd() devuelve la ruta real
+        proj = realpathSync(mkdtempSync(join(tmpdir(), 'versa-clean-')));
         process.chdir(proj);
         out = join(proj, 'public');
         await mkdir(join(out, 'js', 'sub'), { recursive: true });

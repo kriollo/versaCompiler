@@ -38,7 +38,12 @@ describe('API programática (build / compile)', () => {
 
     afterAll(() => {
         process.chdir(originalCwd);
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, {
+            recursive: true,
+            force: true,
+            maxRetries: 10,
+            retryDelay: 200,
+        });
     });
 
     it('build() compila el proyecto y devuelve true', async () => {

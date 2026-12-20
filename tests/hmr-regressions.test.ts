@@ -17,7 +17,13 @@ describe('regresiones HMR 3.0.x', () => {
     afterEach(() => {
         process.chdir(originalCwd);
         invalidateConfigCache();
-        if (dir) rmSync(dir, { recursive: true, force: true });
+        if (dir)
+            rmSync(dir, {
+                recursive: true,
+                force: true,
+                maxRetries: 10,
+                retryDelay: 200,
+            });
         dir = undefined;
     });
 

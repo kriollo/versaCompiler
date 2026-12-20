@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as process from 'node:process';
 import { env } from 'node:process';
@@ -41,7 +42,9 @@ interface CompileResult {
  * API nativa de TS 7 compartida: un solo proceso Go por ejecución del compilador.
  */
 let tsApi: API | undefined;
-const getTsApi = (): API => (tsApi ??= new API({ cwd: process.cwd() }));
+// cwd fuera del proyecto: las rutas que recibe son absolutas (tsconfig, configDirectory) y transpileModule no
+// lee disco. Con cwd en el proyecto, en Windows el proceso Go deja la carpeta bloqueada (EBUSY al borrarla).
+const getTsApi = (): API => (tsApi ??= new API({ cwd: os.tmpdir() }));
 
 /**
  * Equivalente a findConfigFile de TS 6 (TS 7 ya no lo expone): sube directorios
@@ -73,9 +76,7 @@ let configCache: {
  * @param fileName - Nombre del archivo para buscar el tsconfig.json relativo
  * @returns Opciones del compilador TypeScript
  */
-export const loadTypeScriptConfig = (
-    fileName: string,
-): RawCompilerOptions => {
+export const loadTypeScriptConfig = (fileName: string): RawCompilerOptions => {
     // Siempre buscar primero en la raíz del proyecto
     const rootConfigPath = path.resolve(process.cwd(), 'tsconfig.json');
 

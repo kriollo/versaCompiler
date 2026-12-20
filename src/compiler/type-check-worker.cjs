@@ -249,7 +249,13 @@ function check(fileName) {
 
 port.on('message', ({ id, type, file }) => {
     try {
-        if (type === 'todo') {
+        if (type === 'close') {
+            // Cierra el proceso de TypeScript: terminar el worker no lo mata, y en Windows su cwd
+            // deja bloqueada la carpeta del proyecto
+            if (state) cerrar(state);
+            state = null;
+            port.postMessage({ id, result: null });
+        } else if (type === 'todo') {
             port.postMessage({ id, result: revisarTodo() });
         } else if (type === 'warmup') {
             getState();
