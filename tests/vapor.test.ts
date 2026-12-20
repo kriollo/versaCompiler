@@ -448,7 +448,9 @@ describe('VDOM: ensamblado con genDefaultAs', () => {
             for (const prod of [false, true]) {
                 const res = await preCompileVue(code, file, prod);
                 expect(res.error).toBeNull();
-                expect(res.data!.match(/\bexport\s+default\b/g)).toHaveLength(1);
+                expect(res.data!.match(/\bexport\s+default\b/g)).toHaveLength(
+                    1,
+                );
                 expect(res.data).toMatch(/Opts_component\.render\s*=/);
                 expect(res.data).toContain('__name');
             }
@@ -461,5 +463,54 @@ describe('VDOM: ensamblado con genDefaultAs', () => {
             true,
         );
         expect(res.data).toContain("name: 'Propio'");
+    });
+});
+
+describe('CSS de los componentes', () => {
+    const file = join(process.cwd(), 'src/Css.vue');
+    const sfc = `<template><p class="a">x</p></template>
+<style scoped>
+/* comentario */
+.a ,
+.b > .c  {
+    width: calc(100% - 2px);
+    content: "\\f101";
+    font-family: "Open  Sans", sans-serif;
+}
+@media (max-width: 600px) {
+    .a:hover { color: red; }
+}
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+.a { animation: fade 1s; }
+</style>`;
+    const css = (data: string) => {
+        const m = /\.innerHTML = ("(?:[^"\\]|\\.)*");/.exec(data);
+        expect(m).not.toBeNull();
+        return JSON.parse(m![1]!) as string;
+    };
+
+    it('--prod minifica el CSS sin cambiar su significado', async () => {
+        const res = await preCompileVue(sfc, file, true);
+        expect(res.error).toBeNull();
+        const out = css(res.data!);
+        expect(out).not.toMatch(/\n|comentario/);
+        expect(out).toContain('calc(100% - 2px)');
+        expect(out).toContain('"Open  Sans"');
+        expect(out).toMatch(
+            /\.a\[data-v-\w+\],\.b>\.c\[data-v-\w+\]\{width:calc/,
+        );
+        expect(out).toMatch(
+            /@media \(max-width: ?600px\)\{\.a\[data-v-\w+\]:hover\{color:red\}\}/,
+        );
+        expect(out).toMatch(/@keyframes fade-\w+\{/);
+    });
+
+    it('los escapes CSS (íconos) llegan intactos al <style>', async () => {
+        for (const prod of [false, true]) {
+            const res = await preCompileVue(sfc, file, prod);
+            expect(css(res.data!)).toContain(
+                'content:'.concat(prod ? '' : ' ', '"\\f101"'),
+            );
+        }
     });
 });

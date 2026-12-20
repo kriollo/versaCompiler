@@ -9,6 +9,51 @@ import * as vCompiler from 'vue/compiler-sfc';
 // Type casting para evitar problemas de tipos con Vue SFC
 const vueCompiler = vCompiler as any;
 
+/**
+ * Minificador de CSS para --prod sobre el AST de PostCSS que ya usa compileStyle (sin
+ * dependencias): quita comentarios (salvo `/*!`) y espacios entre nodos. Los valores solo se
+ * colapsan si no tienen comillas, así `content: "\\f101"` o `"Open  Sans"` no cambian.
+ */
+const collapse = (v: string) =>
+    /["']/.test(v) ? v.trim() : v.replace(/\s+/g, ' ').trim();
+const minifyCssPlugin = {
+    postcssPlugin: 'versa-minify-css',
+    OnceExit(root: any) {
+        root.walk((node: any) => {
+            if (node.type === 'comment') {
+                if (!node.text.startsWith('!')) node.remove();
+                return;
+            }
+            node.raws.before = '';
+            node.raws.after = '';
+            if (node.type === 'decl') {
+                node.raws.between = ':';
+                node.value = collapse(node.value);
+                delete node.raws.value;
+            } else if (node.type === 'rule') {
+                node.raws.between = '';
+                node.raws.semicolon = false;
+                node.selector = node.selectors
+                    .map((sel: string) =>
+                        /["']/.test(sel)
+                            ? sel
+                            : sel
+                                  .replace(/\s*([>+~])\s*/g, '$1')
+                                  .replace(/\s+/g, ' '),
+                    )
+                    .join(',');
+            } else if (node.type === 'atrule') {
+                node.raws.between = '';
+                node.raws.semicolon = false;
+                node.raws.afterName = node.params ? ' ' : '';
+                node.params = collapse(node.params);
+            }
+        });
+        root.raws.after = '';
+        root.raws.semicolon = false;
+    },
+};
+
 import { logger } from '../servicios/logger';
 
 import { defaultErrorReporter } from './error-reporter';
@@ -784,6 +829,7 @@ export const preCompileVue = async (
                 isProd,
                 trim: true,
                 filename: `${fileName}.vue`,
+                ...(isProd ? { postcssPlugins: [minifyCssPlugin] } : {}),
             });
         });
 
@@ -821,7 +867,7 @@ export const preCompileVue = async (
                     let styleTag = document.createElement('style');
                     styleTag.setAttribute('data-v-${id}', '');
                     ${isProd ? '' : `styleTag.setAttribute('data-versa-hmr-component', '${sanitizedForAttr}');`}
-                    styleTag.innerHTML = \`${compiledStyles.map((s: any) => s.code).join('\n')}\`;
+                    styleTag.innerHTML = ${JSON.stringify(compiledStyles.map((s: any) => s.code).join(isProd ? '' : '\n'))};
                     document.head.appendChild(styleTag);
                 })();`
             : '';
