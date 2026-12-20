@@ -361,3 +361,33 @@ describe('Vapor: casos límite', () => {
         }
     });
 });
+
+describe('Producción sin rutas absolutas', () => {
+    const sfc = `<script setup>\nconst a = 1;\n</script>\n<template><p class="x">{{ a }}</p></template>\n<style scoped>.x{color:red}</style>`;
+    const file = join(process.cwd(), 'src/Secret.vue');
+
+    it('--prod no expone __file ni el atributo HMR del <style> (VDOM y Vapor)', async () => {
+        for (const code of [
+            sfc,
+            sfc.replace('<script setup>', '<script setup vapor>'),
+        ]) {
+            const res = await preCompileVue(code, file, true);
+            expect(res.error).toBeNull();
+            expect(res.data).not.toContain(process.cwd());
+            expect(res.data).not.toContain('__file');
+            expect(res.data).not.toContain('data-versa-hmr-component');
+        }
+        const tpl = await preCompileVue(
+            `<template vapor><p>x</p></template>`,
+            file,
+            true,
+        );
+        expect(tpl.data).not.toContain('__file');
+    });
+
+    it('en dev se mantienen __file y el atributo HMR', async () => {
+        const res = await preCompileVue(sfc, file, false);
+        expect(res.data).toContain(`__file: ${JSON.stringify(file)}`);
+        expect(res.data).toContain('data-versa-hmr-component');
+    });
+});

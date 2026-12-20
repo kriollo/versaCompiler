@@ -580,7 +580,8 @@ export const preCompileVue = async (
         } else if (isVapor) {
             // SFC solo <template vapor>: no hay script que compileScript pueda
             // transformar, se sintetiza la definición Vapor.
-            scriptContent = `const ${VAPOR_COMPONENT_VAR} = { __vapor: true, __name: ${JSON.stringify(fileName)}, __file: ${JSON.stringify(source)} };`;
+            // `__file` solo en dev (devtools): en --prod expondría la ruta absoluta del servidor
+            scriptContent = `const ${VAPOR_COMPONENT_VAR} = { __vapor: true, __name: ${JSON.stringify(fileName)}${isProd ? '' : `, __file: ${JSON.stringify(source)}`} };`;
             scriptLang = 'js';
         } else {
             scriptContent = 'export default {};';
@@ -814,7 +815,7 @@ export const preCompileVue = async (
             ? `(function(){
                     let styleTag = document.createElement('style');
                     styleTag.setAttribute('data-v-${id}', '');
-                    styleTag.setAttribute('data-versa-hmr-component', '${sanitizedForAttr}');
+                    ${isProd ? '' : `styleTag.setAttribute('data-versa-hmr-component', '${sanitizedForAttr}');`}
                     styleTag.innerHTML = \`${compiledStyles.map((s: any) => s.code).join('\n')}\`;
                     document.head.appendChild(styleTag);
                 })();`
@@ -883,8 +884,8 @@ export const preCompileVue = async (
                 : components;
 
             const exportComponent = `
-                __file: '${source}',
-                __name: '${fileName}',
+                ${isProd ? '' : `__file: ${JSON.stringify(source)},`}
+                __name: ${JSON.stringify(fileName)},
                 ${hasNameProperty ? '' : `name: '${fileName}',`}
                 ${
                     hasComponentsProperty
