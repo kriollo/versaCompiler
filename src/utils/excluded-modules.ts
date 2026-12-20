@@ -33,9 +33,6 @@ export const EXCLUDED_MODULES = new Set([
     'chalk',
     'browser-sync',
     'chokidar',
-    'get-port',
-    'execa',
     'find-root',
-    'fs-extra',
     'minimatch', // ✅ Incluir minimatch aquí
 ]);

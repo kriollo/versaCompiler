@@ -274,7 +274,7 @@ VersaCompiler puede compilar:
 ### Funcionalidades Avanzadas
 
 - **Decorator Support**: Según tu `tsconfig.json`. Con `experimentalDecorators: true` se compilan; con `target: "esnext"` sin `experimentalDecorators`, se emiten tal cual (sintaxis nativa)
-- **Vue 3.5 Support**: Última versión de Vue con todas sus características
+- **Vue 3.5+ y Vapor (3.6)**: Usa el `vue` instalado en tu proyecto (`peerDependency` opcional); compilar un `.vue` sin `vue` instalado da un error claro
 - **SCSS/Sass, Less, Stylus**: Preprocesadores que debes instalar tú (`pnpm add -D sass`)
 - **Custom Blocks**: Procesamiento de bloques personalizados en Vue SFC
 - **Plugins**: Hooks propios con `enforce: 'pre'` o post-compilación (ver [configuration.md](./configuration.md#plugins-opcional))

@@ -2,12 +2,12 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { promises as fs, Stats } from 'node:fs';
 import * as path from 'node:path';
+import { createServer } from 'node:net';
 import * as process from 'node:process';
 const { env } = process;
 
 import * as browserSync from 'browser-sync';
 import { html } from 'code-tag';
-import getPort from 'get-port';
 
 import { promptUser } from '../utils/promptUser';
 import {
@@ -414,6 +414,22 @@ const HMR_TIMESTAMP_TTL = 5 * 60 * 1000;
  * Debe llamarse inmediatamente después de escribir el archivo a disco.
  * @param outputPath - Path relativo del output compilado (ej: 'public/js/sampleFile.js')
  */
+
+/** El puerto pedido si está libre; si no, uno libre que asigne el sistema. */
+export function getPort(preferred: number): Promise<number> {
+    const tryListen = (port: number) =>
+        new Promise<number>((resolve, reject) => {
+            const server = createServer();
+            server.unref();
+            server.once('error', reject);
+            server.listen({ port }, () => {
+                const { port: assigned } = server.address() as { port: number };
+                server.close(() => resolve(assigned));
+            });
+        });
+    return tryListen(preferred).catch(() => tryListen(0));
+}
+
 export function registerHMRUpdate(outputPath: string): void {
     // Normalizar a path absoluto con / inicial (como lo ve el browser)
     const normalized =
@@ -752,8 +768,8 @@ export async function browserSyncServer(): Promise<any> {
         const relativeHrmPath = path.relative(projectRoot, hrmDir);
 
         bs = browserSync.create();
-        const port = await getPort({ port: 3000 });
-        const uiPort = await getPort({ port: 4000 });
+        const port = await getPort(3000);
+        const uiPort = await getPort(4000);
         bs.init({
             ...proxy,
             files: [`${env.PATH_DIST}/**/*.css`], // Observa cambios en archivos CSS

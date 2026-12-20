@@ -4,10 +4,23 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { cwd, env } from 'node:process';
 
-import * as vCompiler from 'vue/compiler-sfc';
-
 // Type casting para evitar problemas de tipos con Vue SFC
-const vueCompiler = vCompiler as any;
+// `vue` es peerDependency: se usa el compiler-sfc del proyecto. El propio (devDependency) solo
+// carga, bajo demanda, si el proyecto no tiene Vue 3 (desarrollo del compilador y tests).
+let fallbackCompiler: any = null;
+const loadFallbackCompiler = async (): Promise<any> => {
+    if (fallbackCompiler) return fallbackCompiler;
+    try {
+        fallbackCompiler = await import('vue/compiler-sfc');
+    } catch {
+        throw new Error(
+            'Para compilar archivos .vue instala vue (>= 3.5) en el proyecto: pnpm add vue',
+        );
+    }
+    return fallbackCompiler;
+};
+// Compilador del último preCompileVue, para los code frames de los diagnósticos
+let frameCompiler: any = null;
 
 /**
  * Minificador de CSS para --prod sobre el AST de PostCSS que ya usa compileStyle (sin
@@ -349,9 +362,9 @@ function toStructuredError(
                 : undefined,
             endColumn: rawLoc.end?.column,
         };
-        if (typeof vueCompiler.generateCodeFrame === 'function') {
+        if (typeof frameCompiler?.generateCodeFrame === 'function') {
             try {
-                codeFrame = vueCompiler.generateCodeFrame(
+                codeFrame = frameCompiler.generateCodeFrame(
                     source,
                     rawLoc.start.offset,
                     rawLoc.end?.offset ?? rawLoc.start.offset + 1,
@@ -449,7 +462,8 @@ export const preCompileVue = async (
         const projectVueForVdom = getProjectVueCompiler();
         let compiler: any = projectVueForVdom?.version?.startsWith('3.')
             ? projectVueForVdom!.compiler
-            : vueCompiler;
+            : await loadFallbackCompiler();
+        frameCompiler = compiler;
         let isVapor = false;
         let descriptor: any;
         let errors: any[];
@@ -464,7 +478,7 @@ export const preCompileVue = async (
                 : false;
             const probe: any = projectSupportsVapor
                 ? projectVue!.compiler
-                : vueCompiler;
+                : compiler;
             let probeDescriptor: any = null;
             try {
                 probeDescriptor = probe.parse(
@@ -499,6 +513,7 @@ export const preCompileVue = async (
                     );
                 }
                 compiler = projectVue.compiler;
+                frameCompiler = compiler;
             }
         }
 

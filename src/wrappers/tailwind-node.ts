@@ -1,4 +1,4 @@
-import { execa, ExecaError } from 'execa';
+import { runBin } from '../utils/run-bin';
 
 import { resolveBin } from '../utils/resolve-bin';
 
@@ -28,8 +28,8 @@ interface TailwindBuildOptions {
 interface TailwindRunResult {
     success: boolean;
     message: string;
-    /** Detalles de la ejecución de execa (presente en caso de éxito o error). */
-    details?: ExecaError;
+    /** stderr del CLI cuando falla. */
+    details?: string;
 }
 
 export class TailwindNode {
@@ -87,27 +87,22 @@ export class TailwindNode {
      */
     async run(): Promise<TailwindRunResult> {
         const cliArgs = this.toCliArgs();
-        try {
-            const result = await execa(this.binPath, cliArgs);
+        const { stderr, exitCode } = await runBin(this.binPath, cliArgs);
+        if (exitCode === 0) {
             return {
                 success: true,
                 message: `Tailwind CSS compilado exitosamente desde ${this.input} a ${this.output}`,
-                details: result,
-            };
-        } catch (error: any) {
-            const execaError = error as ExecaError; // error de execa
-            console.error(
-                `Error en la compilación de Tailwind CSS: ${execaError.message}`,
-            );
-            if (execaError.stderr) {
-                console.error(`Stderr: ${execaError.stderr}`);
-            }
-            return {
-                success: false,
-                message: `Error en la compilación de Tailwind CSS: ${execaError.shortMessage || execaError.message}`,
-                details: execaError,
             };
         }
+        console.error(
+            `Error en la compilación de Tailwind CSS (código ${exitCode})`,
+        );
+        if (stderr) console.error(`Stderr: ${stderr}`);
+        return {
+            success: false,
+            message: `Error en la compilación de Tailwind CSS: código de salida ${exitCode}`,
+            details: stderr,
+        };
     }
 
     /**

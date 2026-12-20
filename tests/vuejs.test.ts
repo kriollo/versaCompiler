@@ -571,7 +571,7 @@ div { color: blue; }
             expect(typeof stats.ttl).toBe('number');
         });
 
-        it('debe limpiar el cache completamente', () => {
+        it('debe limpiar el cache completamente', async () => {
             // Agregar algo al cache primero llamando a preCompileVue en desarrollo
             const vueCode = '<template><div>Test</div></template>';
             const mockDescriptor = {
@@ -593,7 +593,7 @@ div { color: blue; }
             });
 
             // Llamar en desarrollo para activar cache
-            preCompileVue(vueCode, '/path/to/Test.vue', false);
+            await preCompileVue(vueCode, '/path/to/Test.vue', false);
 
             // Verificar que hay algo en cache
             const statsBefore = getVueHMRCacheStats();

@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as process from 'node:process';
 
-import * as fs from 'fs-extra';
+import * as fs from 'node:fs';
 
 // Reimplementación simple de findRoot para evitar dependencias problemáticas
 function findRoot(start: string): string {
@@ -64,7 +64,7 @@ export function resolveBin(
     }
     const packageJsonPath = path.join(rootDir, 'package.json');
 
-    const packageJson = fs.readJsonSync(packageJsonPath);
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8'));
     if (!packageJson.bin) {
         throw new Error(
             `no bin found in ${packageJson.name}@${packageJson.version} in path ${packageJsonPath}`,

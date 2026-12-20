@@ -38,7 +38,10 @@
 
 ```bash
 pnpm add -D versacompiler
+pnpm add vue   # solo si compilas archivos .vue (Vue >= 3.5)
 ```
+
+`vue` es `peerDependency` opcional: los `.vue` se compilan con el `vue/compiler-sfc` de **tu** proyecto, así el código generado calza con tu runtime (Vue 3.5, o 3.6 con Vapor). Un proyecto solo TypeScript/JavaScript no necesita Vue.
 
 ### 🛠️ Desde código fuente
 

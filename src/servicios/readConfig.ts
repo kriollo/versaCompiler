@@ -97,7 +97,7 @@ export type typeConfig = {
  * Validación de rutas y comandos del config.
  *
  * El config es código del propio usuario (se carga con import()) y los
- * linters se lanzan con execa sin shell, así que esto no es una frontera de
+ * linters se lanzan con execFile sin shell, así que esto no es una frontera de
  * seguridad: solo atrapa valores corruptos. `..`, rutas absolutas y binarios
  * del PATH (`/usr/local/bin/oxlint`) son legítimos (monorepos, etc.).
  */

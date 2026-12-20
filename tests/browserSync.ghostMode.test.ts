@@ -12,10 +12,6 @@ vi.mock('browser-sync', () => ({
     create: () => bsInstance,
 }));
 
-vi.mock('get-port', () => ({
-    default: vi.fn().mockResolvedValue(3000),
-}));
-
 describe('browserSyncServer ghostMode', () => {
     const originalPathProy = process.env.PATH_PROY;
     const originalPathDist = process.env.PATH_DIST;

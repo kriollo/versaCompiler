@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { runBin } from '../utils/run-bin';
 
 import { resolveBin } from '../utils/resolve-bin';
 
@@ -93,7 +93,7 @@ export class OxlintNode {
     }
 
     async version(): Promise<string> {
-        const { stdout: version } = await execa(this.binPath, ['--version']);
+        const { stdout: version } = await runBin(this.binPath, ['--version']);
         return version;
     }
 
@@ -111,12 +111,9 @@ export class OxlintNode {
             this.formats.map(async format => {
                 const cliArgs = this.toCliArgs(format, targetPaths);
                 try {
-                    const { stdout, stderr, exitCode } = await execa(
+                    const { stdout, stderr, exitCode } = await runBin(
                         this.binPath,
                         cliArgs,
-                        {
-                            reject: false,
-                        },
                     );
 
                     if (
