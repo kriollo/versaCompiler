@@ -1,10 +1,6 @@
-// Opción con librería 'resolve' (npm install resolve)
 import fs, { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { cwd, env } from 'node:process';
-
-// import pkg from 'enhanced-resolve';
-// import resolve from 'resolve';
 
 import { logger } from '../servicios/logger';
 
@@ -68,57 +64,10 @@ class PackageJsonCache {
 
 const packageJsonCache = PackageJsonCache.getInstance();
 
-// function resolveESMWithLibrary(moduleName: string): string | null {
-//     try {
-//         // Resolver el módulo
-//         const resolved = resolve.sync(moduleName, {
-//             basedir: process.cwd(),
-//             packageFilter: (pkg: any) => {
-//                 // Priorizar campos ESM
-//                 if (pkg.module) pkg.main = pkg.module;
-//                 else if (pkg.exports?.['.']?.import)
-//                     pkg.main = pkg.exports['.'].import;
-//                 else if (pkg.exports?.import) pkg.main = pkg.exports.import;
-//                 return pkg;
-//             },
-//         });
-//         return resolved;
-//     } catch (error) {
-//         if (env.VERBOSE === 'true')
-//             logger.error(
-//                 `Error resolviendo ${moduleName}:`,
-//                 error instanceof Error ? error.message : String(error),
-//             );
-//         return null;
-//     }
-// }
-
-// Opción con 'enhanced-resolve' (webpack's resolver)
-// npm install enhanced-resolve
-
-// const { ResolverFactory } = pkg;
-
-// const resolver = ResolverFactory.createResolver({
-//     fileSystem: {
-//         readFile,
-//         readlink,
-//         stat,
-//         readdir,
-//     },
-//     conditionNames: ['import', 'module', 'default'], // Priorizar ESM
-//     extensions: ['.mjs', '.js', '.json'],
-//     mainFields: ['module', 'main'], // Priorizar campo 'module'
-//     aliasFields: ['browser'],
-// });
-
-// function resolveESMEnhanced(moduleName: string): Promise<string | null> {
-//     return new Promise((resolve, reject) => {
-//         resolver.resolve({}, process.cwd(), moduleName, {}, (err, result) => {
-//             if (err) reject(err);
-//             else resolve(result as string);
-//         });
-//     });
-// }
+/** Lee un package.json con el caché compartido (null si no existe o es inválido). */
+export function readPackageJson(packagePath: string): any | null {
+    return packageJsonCache.get(packagePath);
+}
 
 // Función para buscar la mejor versión ESM/browser optimizada de un archivo
 function findOptimalESMVersion(
@@ -461,16 +410,7 @@ function simpleESMResolver(
 
         // 2. Revisar exports field con prioridad ESM
         else if (packageJson.exports) {
-            if (typeof packageJson.exports === 'string') {
-                entryPoint = packageJson.exports;
-            } else if (packageJson.exports['.']) {
-                const dotExport = packageJson.exports['.'];
-                if (typeof dotExport === 'string') {
-                    entryPoint = dotExport;
-                } else if (typeof dotExport === 'object') {
-                    entryPoint = resolveExportValue(dotExport);
-                }
-            }
+            entryPoint = resolveDotExportEntry(packageJson.exports);
         }
 
         // 3. Revisar browser field específico
@@ -594,7 +534,7 @@ function simpleESMResolver(
 }
 
 // Función utilitaria para obtener rutas absolutas desde la raíz del proyecto
-function getNodeModulesRelativePath(
+export function getNodeModulesRelativePath(
     fullPath: string | null,
     _fromFile?: string,
 ): string | null {
@@ -684,6 +624,44 @@ export function resolveExportValue(
     return null;
 }
 
+/**
+ * Entry point de `exports` para la raíz del paquete: `exports` como string, o `exports['.']` (string o
+ * condicional). null si no hay.
+ */
+export function resolveDotExportEntry(exportsField: any): string | null {
+    if (typeof exportsField === 'string') return exportsField;
+    const dotExport = exportsField['.'];
+    if (typeof dotExport === 'string') return dotExport;
+    if (typeof dotExport === 'object') return resolveExportValue(dotExport);
+    return null;
+}
+
+/**
+ * Archivo (ruta absoluta) de un subpath de paquete (`yargs/helpers`): primero `exports['./<subPath>']`,
+ * luego el archivo directo y por último con extensión .mjs/.js/.cjs. null si no existe.
+ */
+export function resolvePackageSubPath(
+    moduleDir: string,
+    packageJson: any,
+    subPath: string,
+): string | null {
+    if (packageJson.exports && typeof packageJson.exports === 'object') {
+        const exportPath = packageJson.exports[`./${subPath}`];
+        if (exportPath) {
+            const resolved = resolveExportValue(exportPath);
+            if (resolved) return join(moduleDir, resolved);
+        }
+    }
+
+    const directPath = join(moduleDir, subPath);
+    if (fs.existsSync(directPath)) return directPath;
+
+    for (const ext of ['.mjs', '.js', '.cjs']) {
+        if (fs.existsSync(directPath + ext)) return directPath + ext;
+    }
+    return null;
+}
+
 export function getModulePath(
     moduleName: string,
     fromFile?: string,
@@ -733,40 +711,13 @@ export function getModuleSubPath(
             const packageJson = packageJsonCache.get(packagePath);
             if (!packageJson) return null;
 
-            const moduleDir = dirname(packagePath);
-
-            // Revisar exports field para subpaths
-            if (
-                packageJson.exports &&
-                typeof packageJson.exports === 'object'
-            ) {
-                const exportKey = `./${subPath}`;
-                const exportPath = packageJson.exports[exportKey];
-
-                if (exportPath) {
-                    const resolved = resolveExportValue(exportPath);
-                    if (resolved) {
-                        return getNodeModulesRelativePath(
-                            join(moduleDir, resolved),
-                            fromFile,
-                        );
-                    }
-                }
-            }
-
-            // Fallback: intentar resolver directamente el subpath
-            const directPath = join(moduleDir, subPath);
-            if (fs.existsSync(directPath)) {
-                return getNodeModulesRelativePath(directPath, fromFile);
-            }
-
-            // Intentar con extensiones comunes
-            const extensions = ['.mjs', '.js', '.cjs'];
-            for (const ext of extensions) {
-                const pathWithExt = directPath + ext;
-                if (fs.existsSync(pathWithExt)) {
-                    return getNodeModulesRelativePath(pathWithExt, fromFile);
-                }
+            const resolved = resolvePackageSubPath(
+                dirname(packagePath),
+                packageJson,
+                subPath,
+            );
+            if (resolved) {
+                return getNodeModulesRelativePath(resolved, fromFile);
             }
         } catch (error) {
             if (env.VERBOSE === 'true')

@@ -10,15 +10,18 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { cwd, env } from 'node:process';
 
 import { logger } from '../servicios/logger';
 import { EXCLUDED_MODULES } from '../utils/excluded-modules';
 import {
+    getNodeModulesRelativePath,
     parseModuleSpecifier,
-    resolveExportValue,
+    readPackageJson,
+    resolveDotExportEntry,
+    resolvePackageSubPath,
     resolveVaporVueBuild,
 } from '../utils/module-resolver';
 
@@ -27,9 +30,7 @@ interface ModuleInfo {
     entryPoint: string;
     packageJson: any;
     isESM: boolean;
-    hasExports: boolean;
     optimizedEntry?: string;
-    lastModified: number;
 }
 
 interface ResolvedModule {
@@ -44,7 +45,6 @@ interface CacheEntry {
     result: string | null;
     timestamp: number;
     hits: number;
-    moduleInfo?: ModuleInfo;
 }
 
 interface AliasIndex {
@@ -80,9 +80,6 @@ export class ModuleResolutionOptimizer {
 
     // Índice de alias optimizado
     private aliasIndex: AliasIndex[] = [];
-
-    // Caché de rutas de node_modules descubiertas
-    private nodeModulesCache = new Map<string, string[]>();
 
     // Métricas de rendimiento
     private metrics: ResolutionMetrics = {
@@ -189,9 +186,7 @@ export class ModuleResolutionOptimizer {
                     entryPoint: moduleData.entryPoint,
                     packageJson: moduleData.packageJson,
                     isESM: moduleData.isESM,
-                    hasExports: moduleData.hasExports,
                     optimizedEntry: moduleData.optimizedEntry,
-                    lastModified: moduleData.lastModified,
                 });
             }
 
@@ -214,9 +209,7 @@ export class ModuleResolutionOptimizer {
         entryPoint: string;
         packageJson: any;
         isESM: boolean;
-        hasExports: boolean;
         optimizedEntry?: string;
-        lastModified: number;
     }> {
         const modules: Array<any> = [];
 
@@ -270,21 +263,16 @@ export class ModuleResolutionOptimizer {
      */
     private analyzeModule(name: string, modulePath: string): any | null {
         try {
-            const packageJsonPath = join(modulePath, 'package.json');
-            if (!existsSync(packageJsonPath)) {
+            const packageJson = readPackageJson(
+                join(modulePath, 'package.json'),
+            );
+            this.metrics.filesystemAccess++;
+            if (!packageJson) {
                 return null;
             }
 
-            const stats = statSync(packageJsonPath);
-            this.metrics.filesystemAccess++;
-
-            const packageJson = JSON.parse(
-                readFileSync(packageJsonPath, 'utf-8'),
-            );
-            this.metrics.filesystemAccess++;
-
             const isESM = packageJson.type === 'module';
-            const hasExports = !!packageJson.exports; // Determinar entry point optimizado
+            // Determinar entry point optimizado
             const entryPoint = this.determineOptimalEntryPoint(packageJson);
             let optimizedEntry: string | undefined;
 
@@ -302,9 +290,7 @@ export class ModuleResolutionOptimizer {
                 entryPoint: entryPoint || 'index.js',
                 packageJson,
                 isESM,
-                hasExports,
                 optimizedEntry,
-                lastModified: stats.mtime.getTime(),
             };
         } catch {
             return null;
@@ -319,16 +305,7 @@ export class ModuleResolutionOptimizer {
         if (packageJson.module) {
             entryPoint = packageJson.module;
         } else if (packageJson.exports) {
-            if (typeof packageJson.exports === 'string') {
-                entryPoint = packageJson.exports;
-            } else if (packageJson.exports['.']) {
-                const dotExport = packageJson.exports['.'];
-                if (typeof dotExport === 'string') {
-                    entryPoint = dotExport;
-                } else if (typeof dotExport === 'object') {
-                    entryPoint = resolveExportValue(dotExport);
-                }
-            }
+            entryPoint = resolveDotExportEntry(packageJson.exports);
         } else if (
             packageJson.browser &&
             typeof packageJson.browser === 'string'
@@ -659,7 +636,7 @@ export class ModuleResolutionOptimizer {
             const vaporBuild = resolveVaporVueBuild();
             if (vaporBuild) {
                 return {
-                    path: this.getNodeModulesRelativePath(vaporBuild),
+                    path: getNodeModulesRelativePath(vaporBuild),
                     cached: false,
                     resolveTime: performance.now() - startTime,
                 };
@@ -706,7 +683,7 @@ export class ModuleResolutionOptimizer {
 
             // Convertir a ruta relativa desde node_modules
             if (resolvedPath) {
-                resolvedPath = this.getNodeModulesRelativePath(resolvedPath);
+                resolvedPath = getNodeModulesRelativePath(resolvedPath);
             }
         } catch (error) {
             if (env.VERBOSE === 'true') {
@@ -766,37 +743,11 @@ export class ModuleResolutionOptimizer {
             return join(moduleInfo.fullPath, entryPoint);
         }
 
-        // Verificar exports field para subpaths
-        if (moduleInfo.hasExports && moduleInfo.packageJson.exports) {
-            const exportKey = `./${subPath}`;
-            const exportPath = moduleInfo.packageJson.exports[exportKey];
-
-            if (exportPath) {
-                const resolved = resolveExportValue(exportPath);
-                if (resolved) {
-                    return join(moduleInfo.fullPath, resolved);
-                }
-            }
-        }
-
-        // Fallback: resolver directamente el subpath
-        const directPath = join(moduleInfo.fullPath, subPath);
-        if (existsSync(directPath)) {
-            this.metrics.filesystemAccess++;
-            return directPath;
-        }
-
-        // Intentar con extensiones comunes
-        const extensions = ['.mjs', '.js', '.cjs'];
-        for (const ext of extensions) {
-            const pathWithExt = directPath + ext;
-            if (existsSync(pathWithExt)) {
-                this.metrics.filesystemAccess++;
-                return pathWithExt;
-            }
-        }
-
-        return null;
+        return resolvePackageSubPath(
+            moduleInfo.fullPath,
+            moduleInfo.packageJson,
+            subPath,
+        );
     }
 
     /**
@@ -804,17 +755,15 @@ export class ModuleResolutionOptimizer {
      */
     private fallbackResolve(moduleName: string): string | null {
         const nodeModulesPath = join(cwd(), 'node_modules', moduleName);
-        const packagePath = join(nodeModulesPath, 'package.json');
-
-        if (!existsSync(packagePath)) {
-            this.metrics.filesystemAccess++;
+        const packageJson = readPackageJson(
+            join(nodeModulesPath, 'package.json'),
+        );
+        this.metrics.filesystemAccess++;
+        if (!packageJson) {
             return null;
         }
 
         try {
-            const packageJson = JSON.parse(readFileSync(packagePath, 'utf-8'));
-            this.metrics.filesystemAccess++;
-
             const entryPoint =
                 this.determineOptimalEntryPoint(packageJson) || 'index.js';
             const finalPath = join(nodeModulesPath, entryPoint);
@@ -1009,20 +958,6 @@ export class ModuleResolutionOptimizer {
     }
 
     /**
-     * Convierte ruta absoluta a ruta relativa desde node_modules
-     */
-    private getNodeModulesRelativePath(fullPath: string): string | null {
-        const idx = fullPath.indexOf('node_modules');
-        if (idx !== -1) {
-            return '/' + fullPath.substring(idx).replace(/\\/g, '/');
-        }
-
-        // Para rutas que no están en node_modules
-        const rel = relative(cwd(), fullPath).replace(/\\/g, '/');
-        return rel.startsWith('/') ? rel : '/' + rel;
-    }
-
-    /**
      * Actualiza métricas de rendimiento
      */
     private updateMetrics(resolveTime: number): void {
@@ -1072,31 +1007,6 @@ export class ModuleResolutionOptimizer {
     }
 
     /**
-     * Limpia caché expirado
-     */
-    public clearExpiredCache(): void {
-        const now = Date.now();
-        const keysToDelete: string[] = [];
-
-        for (const [key, entry] of this.resolutionCache.entries()) {
-            if (now - entry.timestamp > this.cacheMaxAge) {
-                keysToDelete.push(key);
-            }
-        }
-
-        for (const key of keysToDelete) {
-            this.resolutionCache.delete(key);
-            this.cacheOrder = this.cacheOrder.filter(k => k !== key);
-        }
-
-        if (env.VERBOSE === 'true' && keysToDelete.length > 0) {
-            logger.info(
-                `🧹 Limpiado caché expirado: ${keysToDelete.length} entradas`,
-            );
-        }
-    }
-
-    /**
      * Obtiene métricas de rendimiento
      */
     public getMetrics(): ResolutionMetrics & {
@@ -1116,49 +1026,6 @@ export class ModuleResolutionOptimizer {
                       100
                     : 0,
         };
-    }
-
-    /**
-     * Resetea métricas de rendimiento
-     */
-    public resetMetrics(): void {
-        this.metrics = {
-            totalResolutions: 0,
-            cacheHits: 0,
-            cacheMisses: 0,
-            averageResolveTime: 0,
-            indexLookups: 0,
-            filesystemAccess: 0,
-            aliasMatches: 0,
-        };
-    }
-
-    /**
-     * Forzar reconstrucción de índices
-     */
-    public forceRefresh(): void {
-        this.initializeIndexes();
-        this.resolutionCache.clear();
-        this.cacheOrder = [];
-
-        if (env.VERBOSE === 'true') {
-            logger.info('🔄 Índices de resolución reconstruidos forzosamente');
-        }
-    }
-
-    /**
-     * Limpia todos los cachés y índices
-     */
-    public cleanup(): void {
-        this.moduleIndex.clear();
-        this.resolutionCache.clear();
-        this.cacheOrder = [];
-        this.aliasIndex = [];
-        this.nodeModulesCache.clear();
-
-        if (env.VERBOSE === 'true') {
-            logger.info('🧹 Sistema de resolución de módulos limpiado');
-        }
     }
 }
 
