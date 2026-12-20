@@ -5,6 +5,40 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.3.0] - 2026-12-20
+
+Modo Vapor de Vue 3.6, compilación incremental que de verdad acierta y salida de producción más limpia. Los proyectos en Vue 3.5 siguen funcionando igual: cada `.vue` se compila con el Vue del propio proyecto.
+
+### ⚠️ Cambios a revisar al actualizar
+
+- **`vue` pasa a `peerDependency` opcional (`^3.5.0`).** Instalar versacompiler ya no trae Vue: los `.vue` se compilan con el `vue/compiler-sfc` del proyecto, así el código generado calza con su runtime. Si un proyecto compila `.vue` sin `vue` en su `package.json`: «Para compilar archivos .vue instala vue (>= 3.5) en el proyecto: pnpm add vue».
+- **`--cleanOutput` borra solo lo que generó VersaCompiler.** Antes vaciaba `outDir` completo (con `outDir: public/` se perdían imágenes, `.htaccess`, `index.php`…). Ahora cada archivo escrito queda en `node_modules/.cache/versacompiler/output-manifest.json` y solo esos se borran. Sin ese registro (la primera vez tras actualizar) no borra nada y avisa.
+- **El caché de compilación vive en cada proyecto** (`node_modules/.cache/versacompiler/`), no dentro del paquete: la primera compilación tras actualizar parte en frío.
+
+### ✨ Vue 3.6 Vapor
+
+- SFC con `<script setup vapor>` / `<template vapor>`, o todo el proyecto con `vapor: true`; vue se resuelve al build `runtime-with-vapor`. Requiere vue >= 3.6 en el proyecto. Guía en [docs/vapor.md](docs/vapor.md).
+- HMR con el runtime oficial (`__VUE_HMR_RUNTIME__`): `rerender` al editar template o estilos (conserva el estado) y `reload` al editar el script.
+
+### ⚡ Rendimiento
+
+- **El caché acierta con `importVersion: true`:** el id `?v=` sale del contenido (fuentes, config, dependencias), no de la hora. Un `--all` sin cambios pasa de recompilar todo a saltarlo (versaTodo: 1,3 s → 0,49 s) y el navegador o CDN no vuelve a bajar módulos sin cambios. `--verbose` ya no invalida el caché.
+- Sin el tope de 200 entradas del caché (los proyectos de más de 160 archivos nunca tenían caché completo).
+- Concurrencia fija de 8 compilaciones en vuelo: mismo tiempo y entre 40 y 60 MB menos de memoria en proyectos de 90 a 180 archivos (`VERSACOMPILER_MAX_THREADS` sigue mandando).
+- El `compiler-sfc` ya no se carga en cada arranque.
+
+### 🐛 Correcciones
+
+- `--prod` ya no expone la ruta absoluta del componente (`__file: "/home/…"`) ni el atributo HMR de los `<style>`.
+- `export default variable` en un `<script>` dejaba dos `export default` (el componente se arma con `genDefaultAs`, como Vapor).
+- El CSS de los componentes rompía escapes como `content: "\f101"` (íconos); además se minifica en `--prod`.
+- CI en verde en Windows y macOS (procesos de TypeScript que bloqueaban carpetas).
+
+### 🧹 Mantenimiento
+
+- Una sola implementación para leer `package.json`, `exports` y subrutas de los paquetes; código muerto fuera de `compile.ts`.
+- Dependencias que Node ya trae: fuera `fs-extra`, `execa` y `get-port`; fuera `prettier` (el formato es oxfmt). `@vue/content-mapper` 4.0.0-alpha.15.
+
 ## [3.2.1] - 2026-12-18
 
 ### 🐛 Correcciones
