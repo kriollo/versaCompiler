@@ -1,8 +1,14 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import {
+    flushOutputManifest,
+    readOutputManifest,
+    recordOutput,
+} from '../src/compiler/output-manifest';
 import {
     cleanOutputDir,
     getAction,
@@ -18,42 +24,93 @@ import {
 // emitirCambios, etc.) y testearlo de forma significativa requeriría mockear
 // todo ese pipeline — es un esfuerzo de test aparte, no housekeeping.
 describe('file-watcher - cleanOutputDir', () => {
-    const testDir = join(process.cwd(), 'temp', 'file-watcher-test');
+    // cwd temporal: el registro de salidas vive en <cwd>/node_modules/.cache
+    let proj: string;
+    let out: string;
+    const prevCwd = process.cwd();
 
     beforeEach(async () => {
-        await mkdir(join(testDir, 'subdir'), { recursive: true });
-        await writeFile(join(testDir, 'file.js'), 'console.log(1);', 'utf-8');
-        await writeFile(
-            join(testDir, 'subdir', 'nested.js'),
-            'console.log(2);',
-            'utf-8',
-        );
+        proj = mkdtempSync(join(tmpdir(), 'versa-clean-'));
+        process.chdir(proj);
+        out = join(proj, 'public');
+        await mkdir(join(out, 'js', 'sub'), { recursive: true });
+        await mkdir(join(out, 'img'), { recursive: true });
+        await writeFile(join(out, 'js', 'app.js'), 'x', 'utf-8');
+        await writeFile(join(out, 'js', 'sub', 'nested.js'), 'x', 'utf-8');
+        await writeFile(join(out, 'js', 'manual.js'), 'propio', 'utf-8');
+        await writeFile(join(out, 'img', 'logo.png'), 'png', 'utf-8');
+        await writeFile(join(out, '.htaccess'), 'deny', 'utf-8');
     });
 
     afterEach(async () => {
-        await rm(testDir, { recursive: true, force: true });
+        process.chdir(prevCwd);
+        await rm(proj, { recursive: true, force: true });
     });
 
-    it('elimina archivos y subdirectorios dentro del directorio de salida', async () => {
-        await cleanOutputDir(testDir, false);
+    it('borra solo lo que compiló y conserva imágenes y archivos propios', async () => {
+        recordOutput(join(out, 'js', 'app.js'));
+        recordOutput(join(out, 'js', 'sub', 'nested.js'));
+        flushOutputManifest();
 
-        expect(existsSync(testDir)).toBe(true); // el directorio en sí se conserva
-        const remaining = await readdir(testDir);
-        expect(remaining).toEqual([]);
+        await cleanOutputDir(out, false);
+
+        expect(existsSync(join(out, 'js', 'app.js'))).toBe(false);
+        expect(existsSync(join(out, 'js', 'sub'))).toBe(false); // quedó vacía
+        expect(existsSync(join(out, 'js', 'manual.js'))).toBe(true);
+        expect(existsSync(join(out, 'img', 'logo.png'))).toBe(true);
+        expect(existsSync(join(out, '.htaccess'))).toBe(true);
+        expect(readOutputManifest()).toEqual([]);
+    });
+
+    it('sin registro de salidas no borra nada', async () => {
+        await cleanOutputDir(out, false);
+        expect((await readdir(join(out, 'js'))).sort()).toEqual([
+            'app.js',
+            'manual.js',
+            'sub',
+        ]);
+        expect(existsSync(join(out, 'img', 'logo.png'))).toBe(true);
+    });
+
+    it('no toca salidas registradas fuera de outDir y las mantiene en el registro', async () => {
+        const fuera = join(proj, 'otro.js');
+        await writeFile(fuera, 'x', 'utf-8');
+        recordOutput(fuera);
+        recordOutput(join(out, 'js', 'app.js'));
+        flushOutputManifest();
+
+        await cleanOutputDir(out, false);
+
+        expect(existsSync(fuera)).toBe(true);
+        expect(existsSync(join(out, 'js', 'app.js'))).toBe(false);
+        expect(readOutputManifest()).toEqual(['otro.js']);
+    });
+
+    it('un outDir con prefijo común no se confunde (public vs public2)', async () => {
+        const otra = join(proj, 'public2', 'a.js');
+        await mkdir(join(proj, 'public2'), { recursive: true });
+        await writeFile(otra, 'x', 'utf-8');
+        recordOutput(otra);
+        flushOutputManifest();
+
+        await cleanOutputDir(out, false);
+        expect(existsSync(otra)).toBe(true);
     });
 
     it('no lanza si el directorio de salida no existe', async () => {
-        const missingDir = join(process.cwd(), 'temp', 'does-not-exist-xyz');
-        await expect(cleanOutputDir(missingDir, true)).resolves.not.toThrow();
+        await expect(
+            cleanOutputDir(join(proj, 'no-existe'), true),
+        ).resolves.not.toThrow();
     });
 
     it('con primerInteraccion=false no pide confirmación aunque env.yes sea "false"', async () => {
         const originalYes = process.env.yes;
         process.env.yes = 'false';
         try {
-            await cleanOutputDir(testDir, false);
-            const remaining = await readdir(testDir);
-            expect(remaining).toEqual([]);
+            recordOutput(join(out, 'js', 'app.js'));
+            flushOutputManifest();
+            await cleanOutputDir(out, false);
+            expect(existsSync(join(out, 'js', 'app.js'))).toBe(false);
         } finally {
             if (originalYes === undefined) delete process.env.yes;
             else process.env.yes = originalYes;

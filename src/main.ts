@@ -151,7 +151,7 @@ async function main() {
             .option('cleanOutput', {
                 type: 'boolean',
                 description:
-                    'Limpiar el directorio de salida antes de compilar',
+                    'Borrar de la salida los archivos que generó VersaCompiler (conserva imágenes y archivos propios)',
                 default: false, // Por defecto, clean está deshabilitado
             })
             .alias('co', 'cleanOutput')
@@ -291,9 +291,8 @@ async function main() {
         else delete env.MODE;
         env.isALL = argv.all ? 'true' : 'false';
         // Antes de crear workers: heredan process.env al nacer
-        const { resolveImportVersion } = await import(
-            './compiler/import-version'
-        );
+        const { resolveImportVersion } =
+            await import('./compiler/import-version');
         env.IMPORT_VERSION = resolveImportVersion({
             enabled: env.IMPORT_VERSION_ENABLED === 'true',
             fullBuild: Boolean(argv.all),

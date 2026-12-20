@@ -7,6 +7,7 @@ import { parseSync } from 'oxc-parser';
 
 import { logger } from '../servicios/logger';
 import { resolveBareFrom } from '../utils/module-resolver';
+import { recordOutput } from './output-manifest';
 
 /**
  * Salida de producción autocontenida: en --prod los imports a
@@ -88,6 +89,7 @@ export async function copyVendorFile(
         await mkdir(path.dirname(target), { recursive: true });
         if (!/\.m?js$/.test(source)) {
             await copyFile(source, target);
+            recordOutput(target);
             return;
         }
     } catch (error) {
@@ -151,6 +153,7 @@ export async function copyVendorFile(
     code = applyReplacements(code, replacements);
     try {
         await writeFile(target, code, 'utf-8');
+        recordOutput(target);
     } catch (error) {
         logger.warn(
             `⚠️ vendor: no se pudo escribir ${rel}: ${error instanceof Error ? error.message : String(error)}`,
@@ -387,6 +390,7 @@ async function escribirDev(
             applyReplacements(code, replacements),
             'utf-8',
         );
+        recordOutput(destino);
         const ignorar = path.join(devVendorRoot(), '.gitignore');
         if (!existsSync(ignorar))
             await writeFile(
@@ -394,6 +398,7 @@ async function escribirDev(
                 '# Generado por versaCompiler (desarrollo): no versionar\n*\n',
                 'utf-8',
             );
+        recordOutput(ignorar);
     } catch (error) {
         logger.warn(
             `⚠️ vendor: no se pudo escribir ${rel}: ${error instanceof Error ? error.message : String(error)}`,

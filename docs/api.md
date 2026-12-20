@@ -30,26 +30,26 @@ export default defineConfig({
 
 ### Comandos Disponibles
 
-| Comando            | Alias | Descripción                                      |
-| ------------------ | ----- | ------------------------------------------------ |
-| `--init`           |       | Inicializar configuración del proyecto           |
-| `--watch`          | `-w`  | Modo observación con HMR y auto-recompilación    |
-| `--all`            |       | Compilar todos los archivos del proyecto         |
-| `--file <archivo>` | `-f`  | Compilar un archivo específico                   |
-| `[archivos...]`    |       | Compilar múltiples archivos específicos          |
-| `--prod`           | `-p`  | Modo producción con minificación                 |
-| `--verbose`        | `-v`  | Mostrar información detallada de compilación     |
-| `--cleanOutput`    | `-co` | Limpiar directorio de salida antes de compilar   |
-| `--cleanCache`     | `-cc` | Limpiar caché de compilación                     |
-| `--yes`            | `-y`  | Confirmar automáticamente todas las acciones     |
-| `--typeCheck`      | `-t`  | Habilitar/deshabilitar verificación de tipos     |
-| `--checkIntegrity` | `-ci` | Validar integridad del código compilado (deploy) |
-| `--tailwind`       |       | Habilitar/deshabilitar compilación TailwindCSS   |
-| `--linter`         |       | Habilitar/deshabilitar análisis de código        |
-| `--silent`         |       | Solo advertencias y errores                      |
-| `--mode <nombre>`  |       | Modo para `.env.<nombre>`                        |
-| `--config <ruta>`  |       | Usar otro archivo de configuración               |
-| `--help`           | `-h`  | Mostrar ayuda y opciones disponibles             |
+| Comando            | Alias | Descripción                                          |
+| ------------------ | ----- | ---------------------------------------------------- |
+| `--init`           |       | Inicializar configuración del proyecto               |
+| `--watch`          | `-w`  | Modo observación con HMR y auto-recompilación        |
+| `--all`            |       | Compilar todos los archivos del proyecto             |
+| `--file <archivo>` | `-f`  | Compilar un archivo específico                       |
+| `[archivos...]`    |       | Compilar múltiples archivos específicos              |
+| `--prod`           | `-p`  | Modo producción con minificación                     |
+| `--verbose`        | `-v`  | Mostrar información detallada de compilación         |
+| `--cleanOutput`    | `-co` | Borrar de la salida solo lo que generó VersaCompiler |
+| `--cleanCache`     | `-cc` | Limpiar caché de compilación                         |
+| `--yes`            | `-y`  | Confirmar automáticamente todas las acciones         |
+| `--typeCheck`      | `-t`  | Habilitar/deshabilitar verificación de tipos         |
+| `--checkIntegrity` | `-ci` | Validar integridad del código compilado (deploy)     |
+| `--tailwind`       |       | Habilitar/deshabilitar compilación TailwindCSS       |
+| `--linter`         |       | Habilitar/deshabilitar análisis de código            |
+| `--silent`         |       | Solo advertencias y errores                          |
+| `--mode <nombre>`  |       | Modo para `.env.<nombre>`                            |
+| `--config <ruta>`  |       | Usar otro archivo de configuración                   |
+| `--help`           | `-h`  | Mostrar ayuda y opciones disponibles                 |
 
 `--all` devuelve código de salida `1` si algún archivo falla o si un linter detiene el build.
 

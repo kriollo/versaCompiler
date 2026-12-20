@@ -233,13 +233,13 @@ linter: [
 
 #### Campos comunes
 
-| Campo        | Tipo                   | Descripción                                |
-| ------------ | ---------------------- | ------------------------------------------ |
-| `name`       | `'oxlint'`             | Identificador del linter                   |
-| `bin`        | `string`               | Ruta al ejecutable                         |
-| `configFile` | `string`               | Archivo de configuración del linter        |
-| `fix`        | `boolean`              | Si `true`, auto-corrige errores detectados |
-| `paths`      | `string[]`             | Rutas a analizar (ej: `['src/']`)          |
+| Campo        | Tipo       | Descripción                                |
+| ------------ | ---------- | ------------------------------------------ |
+| `name`       | `'oxlint'` | Identificador del linter                   |
+| `bin`        | `string`   | Ruta al ejecutable                         |
+| `configFile` | `string`   | Archivo de configuración del linter        |
+| `fix`        | `boolean`  | Si `true`, auto-corrige errores detectados |
+| `paths`      | `string[]` | Rutas a analizar (ej: `['src/']`)          |
 
 > **Nota:** Solo se ejecuta `oxlint`. Las entradas con otro `name` se ignoran con una advertencia.
 
@@ -547,7 +547,7 @@ export default defineConfig({
 | `[archivos...]`    |       | Compilar múltiples archivos específicos                            |
 | `--prod`           | `-p`  | Modo producción con minificación                                   |
 | `--verbose`        | `-v`  | Mostrar información detallada de compilación                       |
-| `--cleanOutput`    | `-co` | Limpiar directorio de salida antes de compilar                     |
+| `--cleanOutput`    | `-co` | Borrar de la salida solo los archivos que generó VersaCompiler     |
 | `--cleanCache`     | `-cc` | Limpiar caché de compilación                                       |
 | `--yes`            | `-y`  | Confirmar automáticamente todas las acciones                       |
 | `--typeCheck`      | `-t`  | Habilitar verificación de tipos TypeScript                         |
@@ -558,6 +558,8 @@ export default defineConfig({
 | `--mode <nombre>`  |       | Modo para `.env.<nombre>` (ver [.env](#-variables-de-entorno-env)) |
 | `--config <ruta>`  |       | Usar otro archivo de configuración                                 |
 | `--help`           | `-h`  | Mostrar ayuda y opciones disponibles                               |
+
+> **`--cleanOutput` no vacía `outDir`.** VersaCompiler registra cada archivo que escribe (compilados, assets importados, `vendor/`, `vendor-dev/`) en `node_modules/.cache/versacompiler/output-manifest.json` y solo borra esos, junto con las carpetas que queden vacías. Imágenes, `.htaccess`, `index.php` o librerías puestas a mano en `outDir` se conservan. La primera vez (sin registro) no borra nada; los archivos compilados antes de que existiera el registro hay que borrarlos a mano una vez.
 
 > **Notas:**
 >

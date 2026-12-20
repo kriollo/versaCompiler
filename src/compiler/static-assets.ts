@@ -2,6 +2,8 @@ import { copyFile, glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { env } from 'node:process';
 
+import { recordOutput } from './output-manifest';
+
 /**
  * Archivos no-código importables desde JS/TS/Vue. Sin bundler, el navegador
  * no puede importar `.json`, `.css` ni imágenes como módulos: se copian a
@@ -87,7 +89,9 @@ export async function emitStaticAsset(
     await mkdir(path.dirname(outFile), { recursive: true });
     const content = /\.json$/i.test(file) ? await readFile(file, 'utf-8') : '';
     await copyFile(file, outFile);
+    recordOutput(outFile);
     await writeFile(`${outFile}.js`, wrapperFor(file, content), 'utf-8');
+    recordOutput(`${outFile}.js`);
     return true;
 }
 

@@ -29,6 +29,7 @@ import type {
     Plugin,
     StructuredError,
 } from './pipeline/types';
+import { flushOutputManifest, recordOutput } from './output-manifest';
 import { isHmrExcluded } from './transforms';
 
 // Configurar el getter del ProgressManager para el logger
@@ -1135,6 +1136,7 @@ async function loadCache() {
 
 async function saveCache() {
     await smartCache.save(CACHE_FILE, CACHE_DIR);
+    flushOutputManifest();
 }
 
 /**
@@ -2202,6 +2204,7 @@ async function compileWithPipeline(
         pipelineCode = injectHmrShim(pipelineCode);
     }
     await writeFile(outPath, pipelineCode, 'utf-8');
+    recordOutput(outPath);
 
     if (result.dependencies.length > 0) {
         smartCache.registerDependencies(inPath, result.dependencies);

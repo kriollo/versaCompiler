@@ -16,6 +16,10 @@ import {
     runPipelineHotUpdate,
     getLastCompileError,
 } from '../compiler/compile';
+import {
+    readOutputManifest,
+    replaceOutputManifest,
+} from '../compiler/output-manifest';
 import { STATIC_ASSET_EXTENSIONS } from '../compiler/static-assets';
 import { promptUser } from '../utils/promptUser';
 
@@ -550,19 +554,41 @@ export async function cleanOutputDir(
         logger.info(
             `🗑️ Limpiando directorio de salida: ${chalkInstance.yellow(outputDir)}\n`,
         );
-        const items = await readdir(outputDir);
-        await Promise.all(
-            items.map(async item => {
-                const itemPath = path.join(outputDir, item);
-                const itemStat = await stat(itemPath);
-                if (itemStat.isDirectory()) {
-                    await rm(itemPath, { recursive: true });
-                } else {
-                    await unlink(itemPath);
-                }
-            }),
+        // Solo se borra lo que el compilador escribió (registro de salidas):
+        // outDir suele ser `public/` y tiene imágenes, .htaccess, index.php…
+        const registered = readOutputManifest();
+        if (!registered) {
+            logger.warn(
+                `⚠️ No hay registro de archivos compilados para ${outputDir}: no se borra nada. La compilación de ahora lo crea y el próximo --cleanOutput ya limpia.`,
+            );
+            return;
+        }
+        const root = path.resolve(outputDir);
+        const inside = (rel: string) => {
+            const abs = path.resolve(rel);
+            return abs.startsWith(root + path.sep) ? abs : null;
+        };
+        const targets = registered.map(inside).filter(f => f !== null);
+        await Promise.all(targets.map(f => rm(f, { force: true })));
+        // Carpetas que quedaron vacías, de la más profunda hacia arriba (sin tocar outDir)
+        const dirs = new Set<string>();
+        for (const f of targets) {
+            for (
+                let d = path.dirname(f);
+                d !== root && d.startsWith(root);
+                d = path.dirname(d)
+            ) {
+                dirs.add(d);
+            }
+        }
+        for (const d of [...dirs].sort((a, b) => b.length - a.length)) {
+            const rest = await readdir(d).catch(() => null);
+            if (rest && rest.length === 0) await rm(d, { recursive: true });
+        }
+        replaceOutputManifest(registered.filter(rel => !inside(rel)));
+        logger.info(
+            `✅ Directorio limpiado: ${outputDir} (${targets.length} archivos compilados; el resto se conserva)`,
         );
-        logger.info(`✅ Directorio limpiado: ${outputDir}`);
     } catch (error) {
         logger.error(
             `🚩 Error al limpiar directorio de salida: ${error instanceof Error ? error.message : String(error)}`,
