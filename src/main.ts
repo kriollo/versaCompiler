@@ -293,9 +293,23 @@ async function main() {
         // Antes de crear workers: heredan process.env al nacer
         const { resolveImportVersion } =
             await import('./compiler/import-version');
+        const { clientEnvSignature } = await import('./compiler/client-env');
         env.IMPORT_VERSION = resolveImportVersion({
             enabled: env.IMPORT_VERSION_ENABLED === 'true',
             fullBuild: Boolean(argv.all),
+            inputs: [
+                env.PATH_SOURCE ?? 'src',
+                env.PATH_CONFIG_FILE ?? 'versacompile.config.ts',
+                'package.json',
+                'pnpm-lock.yaml',
+                'package-lock.json',
+            ],
+            salt: [
+                version,
+                env.isPROD,
+                env.MODE ?? '',
+                clientEnvSignature(),
+            ].join('|'),
             cacheDir: path.join(
                 process.cwd(),
                 'node_modules',

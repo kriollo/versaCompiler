@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -118,5 +118,25 @@ describe('resolveImportVersion', () => {
 
     it('watch sin un --all previo: no versiona', () => {
         expect(resolveImportVersion({ enabled: true, fullBuild: false, cacheDir })).toBe('');
+    });
+
+    it('el id sale del contenido: sin cambios es el mismo, con un cambio es otro', () => {
+        const src = mkdtempSync(join(tmpdir(), 'vc-import-src-'));
+        try {
+            mkdirSync(join(src, 'sub'));
+            writeFileSync(join(src, 'a.ts'), 'export const a = 1;');
+            writeFileSync(join(src, 'sub', 'b.vue'), '<template><p/></template>');
+            const opts = { enabled: true, fullBuild: true, cacheDir, inputs: [src], salt: 'dev' };
+            const first = resolveImportVersion(opts);
+            expect(resolveImportVersion(opts)).toBe(first);
+            expect(resolveImportVersion({ ...opts, salt: 'prod' })).not.toBe(first);
+            writeFileSync(join(src, 'sub', 'b.vue'), '<template><b/></template>');
+            const changed = resolveImportVersion(opts);
+            expect(changed).not.toBe(first);
+            expect(changed).toMatch(/^[a-z0-9]+$/);
+            expect(readFileSync(join(cacheDir, 'import-version'), 'utf-8')).toBe(changed);
+        } finally {
+            rmSync(src, { recursive: true, force: true });
+        }
     });
 });

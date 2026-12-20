@@ -469,7 +469,7 @@ const COMPILATION_ENV_VARS = [
     'isPROD',
     'TAILWIND',
     'ENABLE_LINTER',
-    'VERBOSE',
+    // VERBOSE no: solo cambia los logs, no la salida (antes --verbose invalidaba todo el cache)
     'typeCheck',
     'PATH_ALIAS',
     'tailwindcss',

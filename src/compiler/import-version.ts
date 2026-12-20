@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { env } from 'node:process';
 
@@ -15,11 +23,17 @@ export function resolveImportVersion(options: {
     enabled: boolean;
     fullBuild: boolean;
     cacheDir: string;
+    /** Archivos o carpetas cuyo contenido define el id (sourceRoot, config, package.json, lockfile). */
+    inputs?: string[];
+    /** Lo que cambia la salida sin tocar archivos (modo, --prod, versión del compilador). */
+    salt?: string;
 }): string {
     if (!options.enabled) return '';
     const file = path.join(options.cacheDir, 'import-version');
     if (options.fullBuild) {
-        const id = Date.now().toString(36);
+        // Id del contenido, no de la hora: un --all sin cambios repite el id, así el cache de
+        // compilación acierta y el navegador/CDN no vuelve a bajar módulos que no cambiaron.
+        const id = contentId(options.inputs ?? [], options.salt ?? '');
         mkdirSync(options.cacheDir, { recursive: true });
         writeFileSync(file, id);
         return id;
@@ -39,4 +53,27 @@ export function withImportVersion(specifier: string): string {
     if (specifier.includes('?') || specifier.includes('#')) return specifier;
     if (!/\.m?js$/.test(specifier)) return specifier;
     return `${specifier}?v=${version}`;
+}
+
+/** sha1 de rutas + contenido (orden estable), en base 36. Se saltan node_modules y carpetas ocultas. */
+function contentId(inputs: string[], salt: string): string {
+    const hash = createHash('sha1').update(salt);
+    const add = (p: string) => {
+        let st;
+        try {
+            st = statSync(p);
+        } catch {
+            return; // input opcional (lockfile, config) que no existe
+        }
+        if (st.isDirectory()) {
+            for (const name of readdirSync(p).sort()) {
+                if (name === 'node_modules' || name.startsWith('.')) continue;
+                add(path.join(p, name));
+            }
+            return;
+        }
+        hash.update(`\0${p}\0`).update(readFileSync(p));
+    };
+    for (const input of inputs) add(path.resolve(input));
+    return BigInt(`0x${hash.digest('hex').slice(0, 15)}`).toString(36);
 }
