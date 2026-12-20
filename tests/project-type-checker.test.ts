@@ -1,7 +1,9 @@
 import {
     existsSync,
     mkdirSync,
+    realpathSync,
     rmSync,
+    symlinkSync,
     utimesSync,
     writeFileSync,
 } from 'node:fs';
@@ -40,6 +42,8 @@ describe('project-type-checker (-t como vue-tsc)', () => {
                     target: 'es2023',
                     lib: ['es2023', 'dom'],
                     skipLibCheck: true,
+                    allowJs: true,
+                    checkJs: true,
                     noEmit: true,
                 },
                 vueCompilerOptions: { strictTemplates: true },
@@ -127,5 +131,33 @@ describe('project-type-checker (-t como vue-tsc)', () => {
             'src/MalTemplate.vue',
             'src/Nuevo.ts',
         ]);
+    });
+
+    it('no reporta errores de tipos de JS de terceros (vendor)', async () => {
+        write('src/vendor/lib.js', 'const n = 1;\nn.toUpperCase();\n');
+        await resetProjectTypeChecker();
+        expect(await codes('src/vendor/lib.js')).toEqual([]);
+        const todo = (await checkWholeProject())!;
+        expect([...todo.keys()].some(f => f.includes('/vendor/'))).toBe(false);
+    });
+
+    it('reemplaza un symlink roto de la caché en vez de fallar con EEXIST', async () => {
+        await resetProjectTypeChecker();
+        const cacheModules = path.join(
+            dir,
+            'node_modules/.cache/versacompiler/node_modules',
+        );
+        rmSync(cacheModules, { recursive: true, force: true });
+        mkdirSync(cacheModules, { recursive: true });
+        // Un symlink roto hace fallar realpathSync; antes se saltaba el
+        // unlink y symlinkSync lanzaba EEXIST.
+        symlinkSync(
+            path.join(dir, 'no-existe'),
+            path.join(cacheModules, 'typescript'),
+        );
+        expect(await codes('src/ConModel.vue')).toEqual([]);
+        expect(realpathSync(path.join(cacheModules, 'typescript'))).toMatch(
+            /typescript/,
+        );
     });
 });

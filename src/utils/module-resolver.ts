@@ -402,12 +402,37 @@ function findOptimalESMVersion(
     return entryPoint; // Fallback al entry point original
 }
 
+/**
+ * Build de `vue` con runtime Vapor + VDOM (`createVaporApp`, `vaporInteropPlugin`,
+ * `defineVaporComponent`, helpers de template). Solo existe en Vue >= 3.6.
+ */
+export function resolveVaporVueBuild(
+    nodeModulesDir = join(cwd(), 'node_modules'),
+): string | null {
+    const dist = join(nodeModulesDir, 'vue', 'dist');
+    const file =
+        env.isPROD === 'true'
+            ? 'vue.runtime-with-vapor.esm-browser.prod.js'
+            : 'vue.runtime-with-vapor.esm-browser.js';
+    const full = join(dist, file);
+    return fs.existsSync(full) ? full : null;
+}
+
 // Función mejorada para detectar automáticamente entry points browser-compatible
 function simpleESMResolver(
     moduleName: string,
     nodeModulesDir = join(cwd(), 'node_modules'),
 ): string | null {
     try {
+        // En modo Vapor todo el proyecto debe compartir el build with-vapor
+        // (incluye VDOM y Vapor): si no, los imports de helpers Vapor fallan.
+        if (moduleName === 'vue' && env.VAPOR === 'true') {
+            const vaporBuild = resolveVaporVueBuild(nodeModulesDir);
+            if (vaporBuild) return vaporBuild;
+            logger.warn(
+                '⚠️ Vapor está activo pero no se encontró vue/dist/vue.runtime-with-vapor.esm-browser(.prod).js. Instala vue >= 3.6 en el proyecto.',
+            );
+        }
         const nodeModulesPath = join(nodeModulesDir, moduleName);
         let packagePath: string;
 

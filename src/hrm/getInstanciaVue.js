@@ -288,8 +288,11 @@ async function obtenerInstanciaVue(selector = '#app', timeout = 3000) {
 
         console.warn('⚠️ No se pudo encontrar la instancia de Vue');
         return null;
-    } catch (error) {
-        console.error('❌ Error obteniendo instancia Vue:', error);
+    } catch {
+        // Páginas sin Vue (login, estáticas, etc.): no hay nada que recargar.
+        console.warn(
+            '⚠️ No se encontró instancia de Vue en la página; HMR de Vue inactivo aquí.',
+        );
         return null;
     }
 }

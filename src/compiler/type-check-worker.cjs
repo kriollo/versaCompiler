@@ -17,9 +17,9 @@
 const {
     mkdirSync,
     realpathSync,
+    rmSync,
     statSync,
     symlinkSync,
-    unlinkSync,
     writeFileSync,
 } = require('node:fs');
 const path = require('node:path');
@@ -67,10 +67,12 @@ function enlazar(nombre, paquete) {
     const link = path.join(cache, 'node_modules', nombre);
     try {
         if (realpathSync(link) === realpathSync(destino)) return;
-        unlinkSync(link);
     } catch {
         // no existía o estaba roto
     }
+    // rmSync y no unlinkSync: un symlink roto hace fallar realpathSync, y
+    // además la caché puede tener un directorio real de una corrida vieja.
+    rmSync(link, { recursive: true, force: true });
     mkdirSync(path.dirname(link), { recursive: true });
     symlinkSync(destino, link, 'junction'); // junction: en Windows no pide permisos de administrador
 }
@@ -155,6 +157,17 @@ function getState() {
     return state;
 }
 
+/**
+ * JS de terceros (vendor copiado o node_modules): sus errores de tipos no son
+ * accionables para el usuario y pueden ser cientos en un bundle minificado.
+ * Solo JS: un .ts/.vue propio dentro de vendor/ se sigue revisando.
+ */
+function esTercero(fileName) {
+    const p = String(fileName ?? '').replace(/\\/g, '/');
+    if (!/\.(js|mjs|cjs)$/i.test(p)) return false;
+    return p.includes('/node_modules/') || p.includes('/vendor/');
+}
+
 function serializar(d) {
     return {
         code: d.code,
@@ -196,7 +209,7 @@ function revisarTodo() {
     const config = erroresDeConfig(s);
     if (config.length) todos.set(s.configPath, config);
     for (const d of errores(s.project.program)) {
-        if (!d.fileName) continue;
+        if (!d.fileName || esTercero(d.fileName)) continue;
         const lista = todos.get(d.fileName) ?? [];
         lista.push(serializar(d));
         todos.set(d.fileName, lista);
@@ -228,7 +241,9 @@ function check(fileName) {
     if (!current.project.program.getSourceFile(file)) return null;
     return [
         ...erroresDeConfig(current),
-        ...errores(current.project.program, file).map(serializar),
+        ...(esTercero(file)
+            ? []
+            : errores(current.project.program, file).map(serializar)),
     ];
 }
 

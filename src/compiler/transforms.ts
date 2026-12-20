@@ -743,12 +743,6 @@ export function isHmrExcluded(outPath: string): boolean {
     const normalized = outPath.replace(/\\/g, '/');
     const basename = path.posix.basename(normalized);
 
-    if (env.VERBOSE === 'true') {
-        logger.info(
-            `[HMR] isHmrExcluded check — basename: "${basename}" outPath: "${normalized}" excludeList: ${JSON.stringify(excludeList)}`,
-        );
-    }
-
     const excluded = excludeList.some(pattern => {
         if (pattern.includes('*')) {
             const regex = new RegExp(

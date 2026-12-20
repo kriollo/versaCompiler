@@ -676,6 +676,23 @@ export function createRequestMiddleware(
     };
 }
 
+/**
+ * Sustituye el snippet inline que inyecta BrowserSync por su cliente como
+ * `<script>` externo. Las páginas con CSP estricta (`script-src 'self'
+ * 'nonce-…'`) bloquean el inline y HMR nunca encuentra `___browserSync___`;
+ * el script externo sí está permitido por `'self'`.
+ * @param snippet - Snippet HTML generado por BrowserSync
+ * @returns El cliente como script externo (o el snippet original si no se pudo extraer la URL)
+ */
+export function buildBrowserSyncSnippet(snippet: string): string {
+    const clientSrc = /script\.src\s*=\s*['"]([^'"]+)['"]/.exec(snippet)?.[1];
+    // `HOST` se reemplaza en el navegador por `location.hostname` (modo
+    // snippet, URL absoluta): sin JS no hay forma de resolverlo, se deja inline.
+    return clientSrc && !clientSrc.includes('HOST')
+        ? `<script async src="${clientSrc}"></script>`
+        : snippet;
+}
+
 export async function browserSyncServer(): Promise<any> {
     try {
         let bs: any = null;
@@ -755,7 +772,7 @@ export async function browserSyncServer(): Promise<any> {
                     match: /<\/body>/i,
                     fn: (snippet: any, match: any) => {
                         return html`
-                            ${snippet}${match}
+                            ${buildBrowserSyncSnippet(String(snippet))}${match}
                             <script
                                 type="module"
                                 src="/__versa/versaHMR.js"></script>

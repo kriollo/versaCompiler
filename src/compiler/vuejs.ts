@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { env } from 'node:process';
+import { cwd, env } from 'node:process';
 
 import * as vCompiler from 'vue/compiler-sfc';
 
@@ -10,8 +12,55 @@ const vueCompiler = vCompiler as any;
 import { logger } from '../servicios/logger';
 
 import { defaultErrorReporter } from './error-reporter';
+import { VAPOR_TAG_RE } from '../servicios/readConfig';
 import { parser } from './parser';
 import type { StructuredError } from './pipeline/types';
+
+/** Símbolo del componente en la salida Vapor (equivalente a `_sfc_main` de Vite). */
+const VAPOR_COMPONENT_VAR = '__versa_sfc__';
+
+/** Vue >= 3.6 es la primera versión con modo Vapor. */
+export function vueSupportsVapor(version: string | null | undefined): boolean {
+    if (!version) return false;
+    const m = /^(\d+)\.(\d+)/.exec(version);
+    if (!m) return false;
+    const major = Number(m[1]);
+    const minor = Number(m[2]);
+    return major > 3 || (major === 3 && minor >= 6);
+}
+
+interface ProjectVueCompiler {
+    compiler: any;
+    version: string | null;
+}
+
+let projectVueCache: { root: string; value: ProjectVueCompiler | null } | null =
+    null;
+
+/**
+ * `vue/compiler-sfc` del proyecto consumidor (`cwd`), si existe.
+ * Se resuelve con `createRequire` para respetar el `node_modules` del proyecto
+ * (puede ser una versión distinta a la que trae VersaCompiler).
+ */
+export function getProjectVueCompiler(): ProjectVueCompiler | null {
+    const root = cwd();
+    if (projectVueCache?.root === root) return projectVueCache.value;
+    let value: ProjectVueCompiler | null = null;
+    try {
+        const req = createRequire(path.join(root, 'package.json'));
+        const pkgPath = req.resolve('vue/package.json');
+        const version =
+            JSON.parse(readFileSync(pkgPath, 'utf-8')).version ?? null;
+        const compilerPath = req.resolve('vue/compiler-sfc');
+        const loaded = req(compilerPath);
+        const compiler = loaded?.parse ? loaded : loaded?.default;
+        if (compiler?.parse) value = { compiler, version };
+    } catch {
+        value = null;
+    }
+    projectVueCache = { root, value };
+    return value;
+}
 
 // Lazy loading para chalk
 let chalk: any;
@@ -337,22 +386,8 @@ export const preCompileVue = async (
         }
 
         const originalData = data;
-        if (!isProd) {
-            const { injectedData } =
-                hmrInjectionCache.getOrGenerateHMRInjection(data, fileName);
-            data = injectedData;
-        }
-        // En dev, la inyección HMR puede añadir líneas antes del contenido
-        // original; se resta este delta para que los diagnósticos apunten a
-        // la línea real del archivo que el usuario edita.
-        const injectedLineDelta =
-            data === originalData
-                ? 0
-                : data.split('\n').length - originalData.split('\n').length;
-
         const allWarnings: StructuredError[] = [];
-
-        const { descriptor, errors } = vueCompiler.parse(data, {
+        const parseOptions = () => ({
             filename: fileName,
             sourceMap: !isProd,
             sourceRoot: path.dirname(source),
@@ -360,6 +395,83 @@ export const preCompileVue = async (
                 comments: !isProd, // ✨ Eliminar comentarios HTML del template
             },
         });
+
+        // --- Modo Vapor (Vue 3.6) ---------------------------------------
+        // Se detecta antes de inyectar HMR: en Vapor no se inyecta
+        // `versaComponentKey` ni `:key` (el HMR usa __VUE_HMR_RUNTIME__).
+        let compiler: any = vueCompiler;
+        let isVapor = false;
+        let descriptor: any;
+        let errors: any[];
+        let injectedLineDelta = 0;
+
+        const wantsVapor =
+            VAPOR_TAG_RE.test(originalData) || env.VAPOR_FORCE_ALL === 'true';
+        if (wantsVapor) {
+            const projectVue = getProjectVueCompiler();
+            const projectSupportsVapor = projectVue
+                ? vueSupportsVapor(projectVue.version)
+                : false;
+            const probe: any = projectSupportsVapor
+                ? projectVue!.compiler
+                : vueCompiler;
+            let probeDescriptor: any = null;
+            try {
+                probeDescriptor = probe.parse(
+                    originalData,
+                    parseOptions(),
+                ).descriptor;
+            } catch {
+                probeDescriptor = null; // el parse real reportará el error
+            }
+            if (probeDescriptor?.vapor) {
+                isVapor = true;
+            } else if (env.VAPOR_FORCE_ALL === 'true' && probeDescriptor) {
+                // Forzado global (config `vapor: true`): SFC con <script setup> o solo <template>.
+                // Un <script> normal no puede ser Vapor (lo exige compiler-sfc).
+                const canForce =
+                    !!probeDescriptor.scriptSetup ||
+                    (!probeDescriptor.script && !probeDescriptor.scriptSetup);
+                if (canForce) {
+                    isVapor = true;
+                } else if (probeDescriptor.script) {
+                    allWarnings.push({
+                        stage: 'vue-script',
+                        severity: 'warning',
+                        message: `El componente ${source} usa <script> sin <script setup>: no se puede compilar en Vapor, se compila en VDOM.`,
+                    });
+                }
+            }
+            if (isVapor) {
+                if (!projectSupportsVapor || !projectVue) {
+                    throw new Error(
+                        `Vapor mode requiere vue >= 3.6 instalado en el proyecto (detectado: ${projectVue?.version ?? 'vue no instalado'}).`,
+                    );
+                }
+                compiler = projectVue.compiler;
+            }
+        }
+
+        if (isVapor) {
+            ({ descriptor, errors } = compiler.parse(
+                originalData,
+                parseOptions(),
+            ));
+        } else {
+            if (!isProd) {
+                const { injectedData } =
+                    hmrInjectionCache.getOrGenerateHMRInjection(data, fileName);
+                data = injectedData;
+            }
+            // En dev, la inyección HMR puede añadir líneas antes del contenido
+            // original; se resta este delta para que los diagnósticos apunten a
+            // la línea real del archivo que el usuario edita.
+            injectedLineDelta =
+                data === originalData
+                    ? 0
+                    : data.split('\n').length - originalData.split('\n').length;
+            ({ descriptor, errors } = compiler.parse(data, parseOptions()));
+        }
 
         if (errors.length) {
             const diagnostics = buildVueDiagnostics(
@@ -376,10 +488,33 @@ export const preCompileVue = async (
             (err as any).diagnostics = diagnostics;
             throw err;
         }
-        const id = Math.random().toString(36).slice(2, 12);
+        // Id estable derivado de la ruta: sobrevive entre recompilaciones HMR
+        // (scopeId, __hmrId) a diferencia de Math.random().
+        const id = createHash('sha1')
+            .update(path.relative(cwd(), source).replace(/\\/g, '/'))
+            .digest('hex')
+            .slice(0, 8);
         const scopeId = descriptor.styles.some((s: any) => s.scoped)
             ? `data-v-${id}`
             : null;
+        // Firma del bloque <script> original: el cliente HMR la compara entre
+        // versiones para saber si una edición tocó solo template/estilos y
+        // puede usar `rerender` (conserva el estado del setup) en vez de `reload`.
+        // `cssVars` entra en la firma: `v-bind()` en <style> genera código en
+        // setup (`useCssVars`), así que editarlo exige `reload`.
+        const hmrSignature = (...extra: string[]) =>
+            createHash('sha1')
+                .update(
+                    [
+                        descriptor.script?.content ?? '',
+                        descriptor.scriptSetup?.content ?? '',
+                        (descriptor.cssVars ?? []).join(','),
+                        ...extra,
+                    ].join('\n'),
+                )
+                .digest('hex')
+                .slice(0, 8);
+        const scriptHMRSignature = hmrSignature();
 
         // --- 1. Compilación del Script ---
         let scriptContent: string;
@@ -397,6 +532,12 @@ export const preCompileVue = async (
                 sourceMap: !isProd,
                 inlineTemplate: false, // Siempre compilar por separado para tener control
                 propsDestructure: true,
+                ...(isVapor
+                    ? {
+                          vapor: true,
+                          genDefaultAs: VAPOR_COMPONENT_VAR,
+                      }
+                    : {}),
                 templateOptions: {
                     compilerOptions: {
                         mode: 'module',
@@ -411,7 +552,7 @@ export const preCompileVue = async (
                 },
                 customElement: false,
             };
-            const compiledScriptResult = vueCompiler.compileScript(
+            const compiledScriptResult = compiler.compileScript(
                 descriptor,
                 scriptCompileOptions,
             );
@@ -436,6 +577,11 @@ export const preCompileVue = async (
                     ),
                 );
             }
+        } else if (isVapor) {
+            // SFC solo <template vapor>: no hay script que compileScript pueda
+            // transformar, se sintetiza la definición Vapor.
+            scriptContent = `const ${VAPOR_COMPONENT_VAR} = { __vapor: true, __name: ${JSON.stringify(fileName)}, __file: ${JSON.stringify(source)} };`;
+            scriptLang = 'js';
         } else {
             scriptContent = 'export default {};';
             scriptLang = 'js';
@@ -482,7 +628,10 @@ export const preCompileVue = async (
         // Componentes que el template usa (null: no hubo template compilado)
         let templateComponents: string[] | null = null;
 
-        if (scriptBindings) {
+        // En Vapor los componentes importados se resuelven desde `$setup`
+        // (`_createComponent($setup.Child, …)`): si se borra el binding, el
+        // template pasa a `_createAssetComponent("Child")` (resolución runtime).
+        if (scriptBindings && !isVapor) {
             Object.keys(scriptBindings).forEach(key => {
                 if (components.includes(key)) {
                     delete scriptBindings[key];
@@ -498,6 +647,7 @@ export const preCompileVue = async (
                 scoped: !!scopeId,
                 slotted: descriptor.slotted,
                 isProd,
+                ...(isVapor ? { vapor: true } : {}),
                 compilerOptions: {
                     scopeId,
                     mode: 'module',
@@ -514,7 +664,7 @@ export const preCompileVue = async (
                     directiveTransforms: {},
                 },
             };
-            const compiledTemplateResult = vueCompiler.compileTemplate(
+            const compiledTemplateResult = compiler.compileTemplate(
                 templateCompileOptions,
             );
             const templateStartLine = descriptor.template.loc?.start?.line ?? 1;
@@ -620,7 +770,7 @@ export const preCompileVue = async (
                 currentPreprocessLang = lang;
             }
 
-            return vueCompiler.compileStyle({
+            return compiler.compileStyle({
                 id,
                 source: style.content,
                 scoped: style.scoped,
@@ -670,33 +820,69 @@ export const preCompileVue = async (
                 })();`
             : '';
 
-        let output = `
+        let output: string;
+        if (isVapor) {
+            // --- Ensamblado Vapor ------------------------------------------
+            // `compileScript` ya emitió `const __versa_sfc__ = …` (con
+            // `genDefaultAs`), y `compileTemplate` un `export function render`.
+            // El runtime HMR oficial de Vue localiza el componente por
+            // `__hmrId`; `__hmrScriptId` permite distinguir edición de script
+            // (`reload`) de edición de plantilla/estilos (`rerender`, conserva
+            // el estado del setup).
+            const templateBody = finalCompiledTemplate.code.replace(
+                /\bexport\s+function\s+render\b/,
+                'function render',
+            );
+            const hasRenderFunction = /\bfunction\s+render\s*\(/.test(
+                templateBody,
+            );
+            if (!hasRenderFunction && descriptor.template) {
+                logger.warn(
+                    'Warning: No render function found in compiled output',
+                );
+            }
+            output = `
+            ${insertStyles}
+            ${finalCompiledScript.content}
+            ${templateBody}
+            ${hasRenderFunction ? `${VAPOR_COMPONENT_VAR}.render = render;` : ''}
+            ${scopeId ? `${VAPOR_COMPONENT_VAR}.__scopeId = ${JSON.stringify(scopeId)};` : ''}
+            ${!isProd ? `${VAPOR_COMPONENT_VAR}.__hmrId = ${JSON.stringify(id)};` : ''}
+            ${!isProd ? `${VAPOR_COMPONENT_VAR}.__hmrScriptId = ${JSON.stringify(scriptHMRSignature)};` : ''}
+            ${!isProd ? `(globalThis.__VERSA_HMR_DEFS__ = globalThis.__VERSA_HMR_DEFS__ || new Map()).set(${JSON.stringify(id)}, ${VAPOR_COMPONENT_VAR});` : ''}
+            ${customBlocks}
+
+            export default ${VAPOR_COMPONENT_VAR};
+        `;
+        } else {
+            output = `
             ${insertStyles}
             ${finalCompiledScript.content}
             ${finalCompiledTemplate.code}
         `; // Sanitizar el nombre del archivo para crear un nombre de variable JavaScript válido
-        const sanitizedFileName =
-            fileName.replace(/[^a-zA-Z0-9_$]/g, '').replace(/^[0-9]/, '_$&') ||
-            'component';
-        const componentName = `${sanitizedFileName}_component`; // Verificar si ya existe una propiedad 'name' en el output
-        const hasNameProperty = /name\s*:\s*['"`]/.test(output);
+            const sanitizedFileName =
+                fileName
+                    .replace(/[^a-zA-Z0-9_$]/g, '')
+                    .replace(/^[0-9]/, '_$&') || 'component';
+            const componentName = `${sanitizedFileName}_component`; // Verificar si ya existe una propiedad 'name' en el output
+            const hasNameProperty = /name\s*:\s*['"`]/.test(output);
 
-        // Verificar si ya existe una propiedad 'components' en el output
-        const hasComponentsProperty = /components\s*:\s*\{/.test(output);
-        // Solo los imports de .vue que el template usa: un `import { KEY } from
-        // './X.vue'` no es un componente y, evaluado en el top-level, rompe (TDZ)
-        // cuando X.vue también importa este archivo
-        const pascal = (s: string) =>
-            s
-                .replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
-                .replace(/^\w/, c => c.toUpperCase());
-        const usedSet =
-            templateComponents && new Set(templateComponents.map(pascal));
-        const registered = usedSet
-            ? components.filter(c => usedSet.has(pascal(c)))
-            : components;
+            // Verificar si ya existe una propiedad 'components' en el output
+            const hasComponentsProperty = /components\s*:\s*\{/.test(output);
+            // Solo los imports de .vue que el template usa: un `import { KEY } from
+            // './X.vue'` no es un componente y, evaluado en el top-level, rompe (TDZ)
+            // cuando X.vue también importa este archivo
+            const pascal = (s: string) =>
+                s
+                    .replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
+                    .replace(/^\w/, c => c.toUpperCase());
+            const usedSet =
+                templateComponents && new Set(templateComponents.map(pascal));
+            const registered = usedSet
+                ? components.filter(c => usedSet.has(pascal(c)))
+                : components;
 
-        const exportComponent = `
+            const exportComponent = `
                 __file: '${source}',
                 __name: '${fileName}',
                 ${hasNameProperty ? '' : `name: '${fileName}',`}
@@ -709,65 +895,75 @@ export const preCompileVue = async (
                 }
             `;
 
-        // MEJORAR: Manejo más robusto de export default
-        if (output.includes('export default {')) {
-            output = output.replace(
-                'export default {',
-                `const ${componentName} = {
+            // MEJORAR: Manejo más robusto de export default
+            if (output.includes('export default {')) {
+                output = output.replace(
+                    'export default {',
+                    `const ${componentName} = {
                 \n${exportComponent}
                 `,
-            );
-        } else if (output.includes('export default defineComponent({')) {
-            output = output.replace(
-                'export default defineComponent({',
-                `const ${componentName} = defineComponent({
+                );
+            } else if (output.includes('export default defineComponent({')) {
+                output = output.replace(
+                    'export default defineComponent({',
+                    `const ${componentName} = defineComponent({
                 \n${exportComponent}
                 `,
-            );
-        } else if (
-            output.includes('const default = /*@__PURE__*/_defineComponent({')
-        ) {
-            output = output.replace(
-                'const default = /*@__PURE__*/_defineComponent({',
-                `const ${componentName} = /*@__PURE__*/_defineComponent({
+                );
+            } else if (
+                output.includes(
+                    'const default = /*@__PURE__*/_defineComponent({',
+                )
+            ) {
+                output = output.replace(
+                    'const default = /*@__PURE__*/_defineComponent({',
+                    `const ${componentName} = /*@__PURE__*/_defineComponent({
                 \n${exportComponent}
                 `,
-            );
-        } else if (
-            output.includes('export default /*@__PURE__*/_defineComponent({')
-        ) {
-            output = output.replace(
-                'export default /*@__PURE__*/_defineComponent({',
-                `const ${componentName} = /*@__PURE__*/_defineComponent({
+                );
+            } else if (
+                output.includes(
+                    'export default /*@__PURE__*/_defineComponent({',
+                )
+            ) {
+                output = output.replace(
+                    'export default /*@__PURE__*/_defineComponent({',
+                    `const ${componentName} = /*@__PURE__*/_defineComponent({
                 \n${exportComponent}
                 `,
-            );
-        }
+                );
+            }
 
-        // MEJORAR: Manejo más robusto de render function
-        if (output.includes('export function render')) {
-            output = output.replace(
-                'export function render',
-                `function render_${componentName}`,
-            );
-        }
+            // MEJORAR: Manejo más robusto de render function
+            if (output.includes('export function render')) {
+                output = output.replace(
+                    'export function render',
+                    `function render_${componentName}`,
+                );
+            }
 
-        // AÑADIR: Verificar si render fue generado correctamente
-        const hasRenderFunction =
-            output.includes(`render_${componentName}`) ||
-            output.includes('function render(');
+            // AÑADIR: Verificar si render fue generado correctamente
+            const hasRenderFunction =
+                output.includes(`render_${componentName}`) ||
+                output.includes('function render(');
 
-        if (!hasRenderFunction && descriptor.template) {
-            logger.warn('Warning: No render function found in compiled output');
-        }
+            if (!hasRenderFunction && descriptor.template) {
+                logger.warn(
+                    'Warning: No render function found in compiled output',
+                );
+            }
 
-        const finishComponent = `
+            const finishComponent = `
             ${hasRenderFunction ? `${componentName}.render = render_${componentName};` : ''}
             ${scopeId ? `${componentName}.__scopeId = '${scopeId}';` : ''}
+            ${!isProd ? `${componentName}.__hmrId = ${JSON.stringify(id)};` : ''}
+            ${!isProd ? `${componentName}.__hmrScriptId = ${JSON.stringify(hmrSignature(registered.join(',')))};` : ''}
+            ${!isProd ? `(globalThis.__VERSA_HMR_DEFS__ = globalThis.__VERSA_HMR_DEFS__ || new Map()).set(${JSON.stringify(id)}, ${componentName});` : ''}
             ${customBlocks}
 
             export default ${componentName};        `;
-        output = `${output}\n${finishComponent}`;
+            output = `${output}\n${finishComponent}`;
+        }
 
         // 🚀 OPTIMIZACIÓN CRÍTICA: Evitar crear scriptInfo si no hay script
         // originalData NO se incluye en scriptInfo para evitar retener la cadena completa

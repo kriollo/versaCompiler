@@ -3,7 +3,10 @@ import { join, relative } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createRequestMiddleware } from '../src/servicios/browserSync';
+import {
+    buildBrowserSyncSnippet,
+    createRequestMiddleware,
+} from '../src/servicios/browserSync';
 
 function createMockRes() {
     return {
@@ -186,5 +189,49 @@ describe('browserSync createRequestMiddleware', () => {
 
         expect(nextCalled).toBe(true);
         expect(res.ended).toBe(false);
+    });
+});
+
+describe('buildBrowserSyncSnippet', () => {
+    // Plantilla real de browser-sync/templates/script-tags.html
+    const SNIPPET = `<script id="__bs_script__">//<![CDATA[
+  (function() {
+    try {
+      var script = document.createElement('script');
+      if ('true') {
+        script.async = true;
+      }
+      script.src = '/browser-sync/browser-sync-client.js?v=3.0.4'.replace("HOST", location.hostname);
+      if (document.body) {
+        document.body.appendChild(script);
+      } else if (document.head) {
+        document.head.appendChild(script);
+      }
+    } catch (e) {
+      console.error("Browsersync: could not append script tag", e);
+    }
+  })()
+//]]></script>`;
+
+    it('carga el cliente como script externo (CSP sin nonce en el inline)', () => {
+        const result = buildBrowserSyncSnippet(SNIPPET);
+        expect(result).toBe(
+            '<script async src="/browser-sync/browser-sync-client.js?v=3.0.4"></script>',
+        );
+        expect(result).not.toContain('__bs_script__');
+        expect(result).not.toContain('CDATA');
+    });
+
+    it('mantiene el snippet original si no puede extraer la URL', () => {
+        expect(buildBrowserSyncSnippet('<script>sin src</script>')).toBe(
+            '<script>sin src</script>',
+        );
+    });
+});
+
+describe('buildBrowserSyncSnippet con HOST', () => {
+    it('deja el snippet inline si la URL depende de location.hostname', () => {
+        const snippet = `<script>script.src = 'http://HOST:3000/browser-sync/browser-sync-client.js?v=3'.replace("HOST", location.hostname);</script>`;
+        expect(buildBrowserSyncSnippet(snippet)).toBe(snippet);
     });
 });

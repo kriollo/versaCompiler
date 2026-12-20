@@ -7,6 +7,7 @@
  * @typedef {Object} ComponentInfo
  * @property {string} normalizedPath - Ruta normalizada del componente
  * @property {string} nameFile - Nombre del archivo del componente
+ * @property {boolean} [forceReload] - Fuerza `reload` aunque el script no haya cambiado (dependencia editada)
  */
 
 import { hideErrorOverlay, showErrorOverlay } from './errorScreen.js';
@@ -381,6 +382,9 @@ async function initSocket(retries = 0) {
                     await reloadComponent(vueInstance, {
                         normalizedPath,
                         nameFile,
+                        // Una dependencia cambió: hay que re-ejecutar setup
+                        // (`reload`), no solo re-renderizar el template.
+                        forceReload: true,
                     });
                 } catch (err) {
                     console.error('❌ _reloadVueByPath failed:', err);

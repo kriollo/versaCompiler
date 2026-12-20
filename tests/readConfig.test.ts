@@ -1,5 +1,14 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { validateCommand, validatePath } from '../src/servicios/readConfig';
+
+import {
+    projectUsesVapor,
+    validateCommand,
+    validatePath,
+} from '../src/servicios/readConfig';
 
 describe('Security - Path Validation', () => {
     describe('validatePath', () => {
@@ -141,5 +150,52 @@ describe('Configuration Security Edge Cases', () => {
     it('should handle relative path components', () => {
         expect(validatePath('./folder/../other')).toBe(true);
         expect(validatePath('../../sibling')).toBe(true);
+    });
+});
+
+describe('projectUsesVapor', () => {
+    const dirs: string[] = [];
+    const makeProject = (): string => {
+        const dir = mkdtempSync(join(tmpdir(), 'versa-vapor-'));
+        dirs.push(dir);
+        return dir;
+    };
+    afterEach(() => {
+        while (dirs.length)
+            rmSync(dirs.pop()!, { recursive: true, force: true });
+    });
+
+    it('detecta el atributo vapor en un .vue anidado', () => {
+        const root = makeProject();
+        mkdirSync(join(root, 'components', 'deep'), { recursive: true });
+        writeFileSync(
+            join(root, 'components', 'deep', 'App.vue'),
+            '<script setup>\nconst x = 1;\n</script>\n<template><p>{{ x }}</p></template>',
+        );
+        expect(projectUsesVapor(root)).toBe(false);
+        writeFileSync(
+            join(root, 'components', 'deep', 'Vapor.vue'),
+            '<template vapor><p>hola</p></template>',
+        );
+        expect(projectUsesVapor(root)).toBe(true);
+    });
+
+    it('ignora node_modules y directorios ocultos', () => {
+        const root = makeProject();
+        mkdirSync(join(root, 'node_modules', 'pkg'), { recursive: true });
+        writeFileSync(
+            join(root, 'node_modules', 'pkg', 'X.vue'),
+            '<template vapor><p>x</p></template>',
+        );
+        mkdirSync(join(root, '.cache'), { recursive: true });
+        writeFileSync(
+            join(root, '.cache', 'Y.vue'),
+            '<template vapor><p>y</p></template>',
+        );
+        expect(projectUsesVapor(root)).toBe(false);
+    });
+
+    it('devuelve false si el directorio no existe', () => {
+        expect(projectUsesVapor(join(makeProject(), 'nope'))).toBe(false);
     });
 });

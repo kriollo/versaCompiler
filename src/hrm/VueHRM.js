@@ -39,6 +39,7 @@ import { obtenerInstanciaVue } from './getInstanciaVue.js';
  * @typedef {Object} ComponentInfo
  * @property {string} normalizedPath - Ruta normalizada del componente
  * @property {string} nameFile - Nombre del archivo del componente
+ * @property {boolean} [forceReload] - Fuerza `reload` aunque el script no haya cambiado
  */
 
 /**
@@ -393,6 +394,62 @@ function getMountedVueApps(App) {
 }
 
 /**
+ * Decide cómo aplicar la actualización de un SFC según el runtime oficial de
+ * Vue (`__VUE_HMR_RUNTIME__`):
+ * - `'rerender'`: solo cambió template/estilos → conserva el estado del setup.
+ * - `'reload'`: cambió el script o se fuerza por dependencia.
+ * - `'full-reload'`: Vapor sin `__hmrId` (no hay forma de localizar instancias).
+ * - `'legacy'`: VDOM sin runtime oficial/`__hmrId` → actualización in-place.
+ * @param {Object} newDef - Nueva definición del componente
+ * @param {Object} [previousDef] - Definición anterior registrada en dev
+ * @param {boolean} [forceReload] - Fuerza `reload` (p. ej. dependencia editada)
+ * @returns {'rerender'|'reload'|'full-reload'|'legacy'}
+ */
+export function decideHmrAction(newDef, previousDef, forceReload = false) {
+    const hmrId = newDef?.__hmrId;
+    const isTemplateOnly =
+        !forceReload &&
+        !!previousDef &&
+        !!previousDef.__hmrScriptId &&
+        previousDef.__hmrScriptId === newDef?.__hmrScriptId &&
+        typeof newDef?.render === 'function';
+
+    if (newDef?.__vapor) {
+        if (!hmrId) return 'full-reload';
+        return isTemplateOnly ? 'rerender' : 'reload';
+    }
+    if (hmrId && isTemplateOnly) return 'rerender';
+    return 'legacy';
+}
+
+/**
+ * Aplica la actualización usando el runtime HMR oficial de Vue.
+ * @param {Object} newDef - Nueva definición del componente
+ * @param {Object} [previousDef] - Definición anterior registrada en dev
+ * @param {{ forceReload?: boolean, runtime?: any }} [options]
+ * @returns {boolean|'full-reload'} true si aplicó, 'full-reload' si Vapor no puede, false si no aplica
+ */
+export function applyOfficialHmr(newDef, previousDef, options = {}) {
+    const action = decideHmrAction(
+        newDef,
+        previousDef,
+        options.forceReload === true,
+    );
+    if (action === 'legacy') return false;
+    const runtime = options.runtime ?? globalThis.__VUE_HMR_RUNTIME__;
+    if (action === 'full-reload') return 'full-reload';
+    if (!runtime || typeof runtime[action] !== 'function') {
+        return newDef?.__vapor ? 'full-reload' : false;
+    }
+    if (action === 'rerender') {
+        runtime.rerender(newDef.__hmrId, newDef.render);
+    } else {
+        runtime.reload(newDef.__hmrId, newDef);
+    }
+    return true;
+}
+
+/**
  * Recarga un componente Vue con Hot Module Replacement
  * @param {VueApp|null} App - Aplicación Vue principal (si falta, se busca en la página)
  * @param {ComponentInfo} Component - Información del componente a recargar
@@ -405,11 +462,7 @@ export async function reloadComponent(App, Component) {
         let apps = getMountedVueApps(App);
         if (apps.length === 0) {
             const vueInstance = await obtenerInstanciaVue();
-            if (!vueInstance) {
-                console.error('❌ No se pudo obtener la instancia de Vue');
-                return false;
-            }
-            apps = [vueInstance];
+            if (vueInstance) apps = [vueInstance];
         }
 
         if (!relativePath) {
@@ -435,10 +488,57 @@ export async function reloadComponent(App, Component) {
             )
             .forEach(el => el.remove());
 
+        // Definiciones anteriores registradas por el propio módulo compilado
+        // (dev): permiten saber si el cambio fue solo de template/estilos.
+        const previousDefs = new Map(globalThis.__VERSA_HMR_DEFS__ || []);
+
         const module = await import(moduleUrl);
 
         if (!module.default) {
             console.error('❌ El módulo importado no tiene export default');
+            return false;
+        }
+
+        const newDef = module.default;
+        const hmrId = newDef.__hmrId;
+        const previousDef = hmrId ? previousDefs.get(hmrId) : undefined;
+
+        // Runtime HMR oficial de Vue (__VUE_HMR_RUNTIME__):
+        // - Vapor: registra las instancias al montar y actualiza todas las
+        //   apps por `__hmrId` (rerender/reload).
+        // - VDOM: `rerender` en ediciones solo de template/estilos; si cambió
+        //   el script se mantiene la actualización in-place de abajo.
+        if (newDef.__vapor || hmrId) {
+            try {
+                const applied = applyOfficialHmr(newDef, previousDef, {
+                    forceReload: Component.forceReload === true,
+                });
+                if (applied === true) return true;
+                if (applied === 'full-reload') {
+                    console.warn(
+                        '⚠️ Vapor HMR sin runtime oficial de Vue; recarga completa',
+                    );
+                    window.location.reload();
+                    return true;
+                }
+            } catch (error) {
+                if (newDef.__vapor) {
+                    console.error(
+                        '❌ Error en HMR Vapor, recargando página:',
+                        error,
+                    );
+                    window.location.reload();
+                    return false;
+                }
+                console.warn(
+                    '⚠️ rerender oficial falló, usando actualización in-place:',
+                    error,
+                );
+            }
+        }
+
+        if (apps.length === 0) {
+            console.error('❌ No se pudo obtener la instancia de Vue');
             return false;
         }
 

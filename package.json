@@ -81,7 +81,7 @@
         "oxc-minify": "^0.163.0",
         "oxc-parser": "^0.163.0",
         "typescript": "7.1.2",
-        "vue": "3.5.47",
+        "vue": "3.6.0-rc.20",
         "yargs": "^18.2.1"
     },
     "devDependencies": {

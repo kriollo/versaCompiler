@@ -18,6 +18,7 @@
     - [hmrExclude](#hmrexclude-opcional)
     - [define](#define-opcional)
     - [vendor](#vendor-opcional)
+    - [vapor](#vapor-opcional)
     - [plugins](#plugins-opcional)
 4. [Variables de entorno (.env)](#-variables-de-entorno-env)
 5. [Ejemplo Completo](#-ejemplo-completo)
@@ -356,6 +357,35 @@ vendor: false,   // desactiva la copia de dependencias en --prod
 - Si un archivo vendorizado contiene un import "bare" (ej. `import 'lodash'`), VersaCompiler muestra una advertencia, porque ese import no se puede resolver en el navegador.
 
 **Por defecto:** activado en `--prod`.
+
+---
+
+### `vapor` _(opcional)_
+
+Activa la compilación en **modo Vapor de Vue 3.6**. Requiere `vue >= 3.6` instalado en el proyecto (el `vue/compiler-sfc` del proyecto compila los SFC en Vapor) y que la app se monte con `createVaporApp`:
+
+```typescript
+vapor: true,
+```
+
+```typescript
+// main.ts
+import { createVaporApp, vaporInteropPlugin } from 'vue';
+import App from './App.vue';
+
+const app = createVaporApp(App);
+app.use(vaporInteropPlugin); // necesario si mezclas componentes VDOM (p. ej. vue-router)
+app.mount('#app');
+```
+
+- Con `vapor: true` se compilan en Vapor todos los SFC con `<script setup>` o solo `<template>`; los SFC con `<script>` normal se quedan en VDOM con un aviso.
+- También puedes activarlo por componente sin tocar la config con `<script setup vapor>` o `<template vapor>`; VersaCompiler detecta el uso en `sourceRoot` al arrancar y sirve el runtime `vue/dist/vue.runtime-with-vapor.esm-browser(.prod).js` (VDOM + Vapor) para todo el proyecto.
+- El HMR en desarrollo usa el runtime oficial de Vue (`__VUE_HMR_RUNTIME__`): las ediciones de template/estilos usan `rerender` (conservan el estado del setup) y las de script usan `reload`.
+- **Limitación:** Vue 3.6 todavía está en RC; el modo Vapor no soporta Options API ni SSR en VersaCompiler.
+
+**Por defecto:** desactivado; se activa solo si algún `.vue` usa el atributo `vapor`.
+
+> Guía completa (qué gana Vapor, benchmark y pasos de migración para otros proyectos): [vapor.md](./vapor.md).
 
 ---
 

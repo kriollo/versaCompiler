@@ -19,6 +19,7 @@ import { EXCLUDED_MODULES } from '../utils/excluded-modules';
 import {
     parseModuleSpecifier,
     resolveExportValue,
+    resolveVaporVueBuild,
 } from '../utils/module-resolver';
 
 interface ModuleInfo {
@@ -649,6 +650,20 @@ export class ModuleResolutionOptimizer {
                 resolveTime: performance.now() - startTime,
                 excluded: true,
             };
+        }
+
+        // En modo Vapor todo el proyecto comparte el build with-vapor de
+        // `vue` (incluye VDOM y Vapor): el índice resolvería al build VDOM.
+        // Va antes de la caché porque VAPOR se decide al arrancar.
+        if (moduleName === 'vue' && env.VAPOR === 'true') {
+            const vaporBuild = resolveVaporVueBuild();
+            if (vaporBuild) {
+                return {
+                    path: this.getNodeModulesRelativePath(vaporBuild),
+                    cached: false,
+                    resolveTime: performance.now() - startTime,
+                };
+            }
         }
 
         // Crear clave de caché

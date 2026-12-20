@@ -62,6 +62,16 @@ export type VersaConfig = {
      */
     define?: Record<string, string>;
     /**
+     * Activa la compilación en modo Vapor de Vue 3.6 para todos los SFC con
+     * `<script setup>` o solo `<template>` (requiere `vue >= 3.6` instalado en
+     * el proyecto). Los SFC con `<script setup vapor>` / `<template vapor>` se
+     * compilan en Vapor aunque esta opción esté desactivada.
+     * En Vapor el runtime de `vue` resuelto es `vue.runtime-with-vapor.esm-browser.js`
+     * (incluye VDOM y Vapor) y la app debe montarse con `createVaporApp`.
+     * @default false
+     */
+    vapor?: boolean;
+    /**
      * En `--prod`, copia a `<outDir>/vendor/` los archivos de `node_modules`
      * que importa el proyecto y reescribe los imports hacia ahí, para no tener
      * que desplegar `node_modules`. Con `false` se mantiene `/node_modules/...`.

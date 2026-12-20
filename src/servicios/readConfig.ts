@@ -1,5 +1,7 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import * as process from 'node:process';
-import { env } from 'node:process';
+import { cwd, env } from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 import { logger } from './logger';
@@ -53,6 +55,7 @@ export type ViteStyleConfig = {
     hmrExclude?: string[];
     define?: Record<string, string>;
     vendor?: boolean;
+    vapor?: boolean;
 };
 
 export type typeConfig = {
@@ -85,6 +88,7 @@ export type typeConfig = {
     hmrExclude?: string[];
     define?: Record<string, string>;
     vendor?: boolean;
+    vapor?: boolean;
     /** `?v=<id>` en los imports del proyecto en cada `--all` (rompe caché del navegador/CDN). */
     importVersion?: boolean;
 };
@@ -439,8 +443,52 @@ function normalizeConfig(input: any): typeConfig {
         hmrExclude: viteConfig?.hmrExclude,
         define: viteConfig?.define,
         vendor: viteConfig?.vendor,
+        vapor: viteConfig?.vapor,
         importVersion: viteConfig?.build?.importVersion,
     };
+}
+
+/**
+ * Atributo `vapor` suelto en `<script ...>` / `<template ...>` de un SFC.
+ * Exige espacio antes y fin de atributo después para no confundir
+ * `v-if="vapor"`, `#vapor` o `vaporMode` con el atributo.
+ */
+export const VAPOR_TAG_RE = /<(?:script|template)\b[^>]*\svapor(?=[\s/>=])/i;
+
+/**
+ * Recorre `sourceRoot` buscando algún `.vue` con el atributo `vapor`.
+ * Best-effort: si el directorio no se puede leer devuelve `false`.
+ */
+export function projectUsesVapor(sourceRoot: string): boolean {
+    try {
+        const root = resolve(cwd(), sourceRoot);
+        if (!existsSync(root)) return false;
+        const stack = [root];
+        while (stack.length) {
+            const dir = stack.pop()!;
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                if (
+                    entry.name === 'node_modules' ||
+                    entry.name.startsWith('.')
+                ) {
+                    continue;
+                }
+                const full = join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    stack.push(full);
+                } else if (
+                    entry.isFile() &&
+                    entry.name.endsWith('.vue') &&
+                    VAPOR_TAG_RE.test(readFileSync(full, 'utf-8'))
+                ) {
+                    return true;
+                }
+            }
+        }
+    } catch {
+        // Escaneo best-effort: sin permisos o ruta inexistente
+    }
+    return false;
 }
 
 let loadedConfig: typeConfig | null = null;
@@ -550,6 +598,13 @@ export async function readConfig(): Promise<boolean> {
         env.HMR_EXCLUDE = JSON.stringify(tsConfig?.hmrExclude ?? []);
         env.DEFINE = JSON.stringify(tsConfig?.define ?? {});
         env.VENDOR = tsConfig?.vendor === false ? 'false' : 'true';
+        // Vapor: opt-in por config o por atributo `vapor` en algún SFC del proyecto.
+        // Se fija antes de compilar porque el runtime de `vue` debe ser el build
+        // `runtime-with-vapor` para todo el proyecto (un solo Vue en la app).
+        // `VAPOR_FORCE_ALL` solo lo activa la opción de config: el atributo
+        // convierte únicamente ese componente y el resto queda en VDOM.
+        env.VAPOR = tsConfig?.vapor === true ? 'true' : 'false';
+        env.VAPOR_FORCE_ALL = tsConfig?.vapor === true ? 'true' : 'false';
         env.IMPORT_VERSION_ENABLED =
             tsConfig?.importVersion === true ? 'true' : 'false';
         if (tsConfig?.hmrExclude && tsConfig.hmrExclude.length > 0) {
@@ -574,6 +629,12 @@ export async function readConfig(): Promise<boolean> {
 
         env.PATH_SOURCE = sourceRoot;
         env.PATH_DIST = outDir;
+        if (env.VAPOR !== 'true' && projectUsesVapor(sourceRoot)) {
+            env.VAPOR = 'true';
+            logger.info(
+                'Vapor: detectado uso de `<script setup vapor>`/`<template vapor>` en el proyecto',
+            );
+        }
         env.aditionalWatch = safeJsonStringify(tsConfig?.aditionalWatch, '[]');
         env.bundlers = safeJsonStringify(tsConfig?.bundlers, 'false');
 
