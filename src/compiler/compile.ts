@@ -35,7 +35,7 @@ import { isHmrExcluded } from './transforms';
 setProgressManagerGetter(() => ProgressManager.getInstance());
 
 /**
- * ✨ FIX #5: Wrapper con timeout para operaciones críticas
+ * Wrapper con timeout para operaciones críticas
  * Evita que promesas colgadas bloqueen la compilación indefinidamente
  */
 async function withTimeout<T>(
@@ -71,21 +71,14 @@ let preCompileVue: any;
 
 let pipelineInstance: BuildPipeline | null = null;
 
-// 🚀 Importar optimizador de transformaciones
-
-// 🚀 Importar optimizador de resolución de módulos
 let ModuleResolutionOptimizer: any;
 
-// 🚀 Sistema de Carga Inteligente de Módulos - VERSIÓN OPTIMIZADA V2
 class OptimizedModuleManager {
     private static instance: OptimizedModuleManager;
     private loadedModules: Set<string> = new Set();
 
-    // ✨ NUEVAS OPTIMIZACIONES
     private modulePool: Map<string, any> = new Map(); // Pool de instancias reutilizables
     private loadingPromises: Map<string, Promise<any>> = new Map(); // Prevenir cargas duplicadas
-    private usageStats: Map<string, number> = new Map(); // Estadísticas de uso
-    private preloadQueue: Set<string> = new Set(); // Cola de precarga
     private backgroundLoader: Promise<void> | null = null; // Cargador en background
     private preloadLock: Promise<void> | null = null; // Lock para evitar precargas concurrentes
 
@@ -105,14 +98,14 @@ class OptimizedModuleManager {
     }
 
     /**
-     * ✨ NUEVO: Precarga en background para módulos críticos
+     * Precarga en background para módulos críticos
      */
     private startBackgroundPreloading(): void {
         this.backgroundLoader = this.preloadCriticalModules();
     }
 
     /**
-     * ✨ NUEVO: Precarga módulos críticos en background
+     * Precarga módulos críticos en background
      * Cada módulo se precarga de forma independiente con su propio try-catch
      * para que un fallo individual no rechace toda la Promise raíz.
      */
@@ -133,7 +126,7 @@ class OptimizedModuleManager {
     }
 
     /**
-     * ✨ MEJORADO: Precarga contextual basada en tipos de archivo con lock para prevenir cargas concurrentes
+     * Precarga contextual basada en tipos de archivo con lock para prevenir cargas concurrentes
      */
     async preloadForContext(
         context: 'individual' | 'batch' | 'watch',
@@ -156,7 +149,7 @@ class OptimizedModuleManager {
     }
 
     /**
-     * ✨ Método interno de precarga
+     * Método interno de precarga
      */
     private async doPreload(
         context: 'individual' | 'batch' | 'watch',
@@ -185,7 +178,7 @@ class OptimizedModuleManager {
                 toPreload.push('transforms');
         }
 
-        // ✨ OPTIMIZACIÓN #10: Agrupar módulos compatibles y cargarlos en paralelo
+        // Agrupar módulos compatibles y cargarlos en paralelo
         // Grupos de módulos que NO comparten dependencias nativas problemáticas
         const moduleGroups = [
             ['chalk', 'parser'], // Grupo 1: Módulos ligeros sin node:crypto
@@ -227,12 +220,11 @@ class OptimizedModuleManager {
     }
 
     /**
-     * ✨ MEJORADO: Carga inteligente con pooling y deduplicación
+     * Carga inteligente con pooling y deduplicación
      */
     async ensureModuleLoaded(moduleName: string): Promise<any> {
         // 1. Verificar pool de módulos primero
         if (this.modulePool.has(moduleName)) {
-            this.updateUsageStats(moduleName);
             return this.modulePool.get(moduleName);
         }
 
@@ -251,7 +243,6 @@ class OptimizedModuleManager {
             // 4. Almacenar en pool y estadísticas
             this.modulePool.set(moduleName, moduleInstance);
             this.loadedModules.add(moduleName);
-            this.updateUsageStats(moduleName);
 
             return moduleInstance;
         } finally {
@@ -261,15 +252,7 @@ class OptimizedModuleManager {
     }
 
     /**
-     * ✨ NUEVO: Actualiza estadísticas de uso para optimizaciones futuras
-     */
-    private updateUsageStats(moduleName: string): void {
-        const currentCount = this.usageStats.get(moduleName) || 0;
-        this.usageStats.set(moduleName, currentCount + 1);
-    }
-
-    /**
-     * ✨ MEJORADO: Carga interna de módulos con mejor manejo de errores
+     * Carga interna de módulos con mejor manejo de errores
      */ private async loadModuleInternal(moduleName: string): Promise<any> {
         switch (moduleName) {
             case 'chalk':
@@ -295,7 +278,6 @@ class OptimizedModuleManager {
         }
     }
 
-    // ✨ Métodos de carga específicos optimizados
     private async loadChalk(): Promise<any> {
         if (!chalk) {
             chalk = (await import('chalk')).default;
@@ -338,7 +320,7 @@ class OptimizedModuleManager {
     private async loadMinify(): Promise<any> {
         if (!minifyJS) {
             const minifyModule = await import('./minify');
-            // ✨ Usar minifyWithTemplates para minificar templates HTML ANTES del JS
+            // Usar minifyWithTemplates para minificar templates HTML ANTES del JS
             minifyJS = minifyModule.minifyWithTemplates;
         }
         return minifyJS;
@@ -367,45 +349,6 @@ class OptimizedModuleManager {
         }
         return ModuleResolutionOptimizer;
     }
-
-    /**
-     * ✨ NUEVO: Obtiene estadísticas de performance del manager
-     */
-    getPerformanceStats(): {
-        loadedModules: string[];
-        usageStats: Record<string, number>;
-        poolSize: number;
-        loadingInProgress: string[];
-        mostUsedModules: string[];
-    } {
-        const sortedByUsage = Array.from(this.usageStats.entries())
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([name]) => name);
-
-        return {
-            loadedModules: Array.from(this.loadedModules),
-            usageStats: Object.fromEntries(this.usageStats),
-            poolSize: this.modulePool.size,
-            loadingInProgress: Array.from(this.loadingPromises.keys()),
-            mostUsedModules: sortedByUsage,
-        };
-    }
-
-    /**
-     * Resetea el estado del manager (útil para tests)
-     */
-    reset(): void {
-        this.loadedModules.clear();
-        this.modulePool.clear();
-        this.loadingPromises.clear();
-        this.usageStats.clear();
-        this.preloadQueue.clear();
-        this.backgroundLoader = null;
-
-        // Reiniciar precarga crítica
-        this.startBackgroundPreloading();
-    }
 }
 
 // Lazy loading helper functions - delegan al OptimizedModuleManager para evitar duplicación
@@ -423,10 +366,7 @@ async function loadTailwind() {
     return moduleManagerRef().ensureModuleLoaded('tailwind');
 }
 
-// ⚠️ Función eliminada: preloadAllModules()
-// Ahora usamos ModuleManager.getInstance().initializeModules() directamente
-
-// 🎯 Sistema Unificado de Manejo de Errores
+// Sistema Unificado de Manejo de Errores
 type CompilationMode = 'all' | 'individual' | 'watch' | 'batch';
 
 type CompilationError = {
@@ -450,7 +390,7 @@ type CompilationResult = {
 const compilationErrors: CompilationError[] = [];
 const compilationResults: CompilationResult[] = [];
 
-// 🚀 Sistema de Cache Inteligente para Compilación
+// Sistema de Cache Inteligente para Compilación
 interface SmartCacheEntry {
     contentHash: string; // SHA-256 del contenido
     configHash: string; // Hash de la configuración del compilador
@@ -484,17 +424,14 @@ const COMPILATION_ENV_VARS = [
 
 class SmartCompilationCache {
     private cache = new Map<string, SmartCacheEntry>();
-    private currentMemoryUsage = 0;
 
     // Cache para dependencyHash con TTL de 5 minutos para evitar stat() redundantes
     private _cachedDepHash: string | null = null;
     private _depHashExpiry = 0;
     private readonly DEP_HASH_TTL = 5 * 60 * 1000; // 5 minutos
 
-    // ✨ ISSUE #3: Sistema de vigilancia de dependencias
+    // Sistema de vigilancia de dependencias
     private fileWatchers = new Map<string, any>(); // chokidar watchers
-    private dependencyGraph = new Map<string, Set<string>>(); // archivo -> dependencias
-    private reverseDependencyGraph = new Map<string, Set<string>>(); // dependencia -> archivos que la usan
     private packageJsonPath = path.join(cwd(), 'package.json');
     private isWatchingDependencies = false;
     /**
@@ -556,7 +493,7 @@ class SmartCompilationCache {
             return 'no-env';
         }
     } /**
-     * ✨ ISSUE #3: Genera hash avanzado de dependencias del proyecto
+     * Genera hash avanzado de dependencias del proyecto
      * Incluye vigilancia de package.json, node_modules y versiones instaladas
      */
     private async generateDependencyHash(): Promise<string> {
@@ -629,7 +566,7 @@ class SmartCompilationCache {
                 // Ignorar si no existe pnpm-lock.yaml
             }
 
-            // 3. ✨ NUEVO: Hash de timestamps críticos de node_modules
+            // 3. Hash de timestamps críticos de node_modules
             try {
                 const nodeModulesPath = path.join(cwd(), 'node_modules');
                 const nodeModulesStat = await stat(nodeModulesPath);
@@ -747,7 +684,6 @@ class SmartCompilationCache {
             // Sin límite de entradas: cada una son unos cientos de bytes (hashes, no código), y
             // desalojar hacía que un proyecto de más de 160 archivos nunca tuviera cache completo.
             this.cache.set(filePath, entry);
-            this.currentMemoryUsage += entry.size;
         } catch (error) {
             // Si hay error, no cachear
             console.warn(`Warning: No se pudo cachear ${filePath}:`, error);
@@ -761,7 +697,6 @@ class SmartCompilationCache {
         try {
             if (env.cleanCache === 'true') {
                 this.cache.clear();
-                this.currentMemoryUsage = 0;
                 try {
                     await unlink(cacheFile);
                 } catch {
@@ -778,13 +713,11 @@ class SmartCompilationCache {
                 const entry = value as SmartCacheEntry;
                 if (entry.contentHash && entry.outputPath && entry.mtime) {
                     this.cache.set(key, entry);
-                    this.currentMemoryUsage += entry.size || 0;
                 }
             }
         } catch {
             // Cache file doesn't exist or is invalid, start fresh
             this.cache.clear();
-            this.currentMemoryUsage = 0;
         }
     }
 
@@ -812,29 +745,14 @@ class SmartCompilationCache {
     }
 
     /**
-     * Limpia completamente el cache
-     */
-    clear(): void {
-        this.cache.clear();
-        this.currentMemoryUsage = 0;
-    } /**
      * Obtiene la ruta de salida para un archivo cacheado
      */
     getOutputPath(filePath: string): string {
         const entry = this.cache.get(filePath);
         return entry?.outputPath || '';
-    } /**
-     * Obtiene estadísticas del cache
-     */
-    getStats(): { entries: number; memoryUsage: number; hitRate: number } {
-        return {
-            entries: this.cache.size,
-            memoryUsage: this.currentMemoryUsage,
-            hitRate: 0, // Se calculará externamente
-        };
     }
 
-    // ✨ ISSUE #3: Métodos de vigilancia y invalidación cascada
+    // Vigilancia de package.json
 
     /**
      * Inicializa vigilancia de package.json y node_modules
@@ -878,52 +796,6 @@ class SmartCompilationCache {
     }
 
     /**
-     * Detiene la vigilancia de dependencias
-     */
-    async stopDependencyWatching(): Promise<void> {
-        for (const [name, watcher] of this.fileWatchers) {
-            try {
-                await watcher.close();
-                logger.info(`🛑 Vigilancia detenida: ${name}`);
-            } catch (error) {
-                logger.warn(`⚠️ Error cerrando watcher ${name}:`, error);
-            }
-        }
-        this.fileWatchers.clear();
-        this.isWatchingDependencies = false;
-    }
-
-    /**
-     * Registra dependencias de un archivo para invalidación cascada
-     */
-    registerDependencies(filePath: string, dependencies: string[]): void {
-        // Limpiar dependencias anteriores
-        const oldDeps = this.dependencyGraph.get(filePath);
-        if (oldDeps) {
-            for (const dep of oldDeps) {
-                const reverseDeps = this.reverseDependencyGraph.get(dep);
-                if (reverseDeps) {
-                    reverseDeps.delete(filePath);
-                    if (reverseDeps.size === 0) {
-                        this.reverseDependencyGraph.delete(dep);
-                    }
-                }
-            }
-        }
-
-        // Registrar nuevas dependencias
-        const newDeps = new Set(dependencies);
-        this.dependencyGraph.set(filePath, newDeps);
-
-        for (const dep of newDeps) {
-            if (!this.reverseDependencyGraph.has(dep)) {
-                this.reverseDependencyGraph.set(dep, new Set());
-            }
-            this.reverseDependencyGraph.get(dep)!.add(filePath);
-        }
-    }
-
-    /**
      * Invalida cache por cambios en dependencias
      */
     private invalidateByDependencyChange(): void {
@@ -935,56 +807,9 @@ class SmartCompilationCache {
             invalidatedCount++;
         }
 
-        // Limpiar grafos de dependencias
-        this.dependencyGraph.clear();
-        this.reverseDependencyGraph.clear();
-        this.currentMemoryUsage = 0;
-
         logger.info(
             `🗑️ Cache invalidado: ${invalidatedCount} archivos (cambio en dependencias)`,
         );
-    }
-
-    /**
-     * Invalida cascada cuando un archivo específico cambia
-     */
-    invalidateCascade(changedFile: string): string[] {
-        const invalidated: string[] = [];
-        const toInvalidate = new Set<string>([changedFile]);
-
-        // BFS para encontrar todos los archivos afectados
-        const queue = [changedFile];
-        while (queue.length > 0) {
-            const current = queue.shift()!;
-            const dependents = this.reverseDependencyGraph.get(current);
-
-            if (dependents) {
-                for (const dependent of dependents) {
-                    if (!toInvalidate.has(dependent)) {
-                        toInvalidate.add(dependent);
-                        queue.push(dependent);
-                    }
-                }
-            }
-        }
-
-        // Invalidar archivos
-        for (const filePath of toInvalidate) {
-            if (this.cache.has(filePath)) {
-                const entry = this.cache.get(filePath)!;
-                this.currentMemoryUsage -= entry.size;
-                this.cache.delete(filePath);
-                invalidated.push(filePath);
-            }
-        }
-
-        if (invalidated.length > 0) {
-            logger.info(
-                `🔄 Invalidación cascada: ${invalidated.length} archivos afectados por ${changedFile}`,
-            );
-        }
-
-        return invalidated;
     }
 
     /**
@@ -997,27 +822,6 @@ class SmartCompilationCache {
         } catch {
             return false;
         }
-    }
-
-    /**
-     * Obtiene estadísticas avanzadas del cache
-     */
-    getAdvancedStats(): {
-        entries: number;
-        memoryUsage: number;
-        hitRate: number;
-        dependencyNodes: number;
-        watchingDependencies: boolean;
-        activeWatchers: number;
-    } {
-        return {
-            entries: this.cache.size,
-            memoryUsage: this.currentMemoryUsage,
-            hitRate: 0,
-            dependencyNodes: this.dependencyGraph.size,
-            watchingDependencies: this.isWatchingDependencies,
-            activeWatchers: this.fileWatchers.size,
-        };
     }
 }
 
@@ -1032,7 +836,7 @@ const cacheFile = () => path.join(cacheDir(), 'versacompile-cache.json');
 async function loadCache() {
     await smartCache.load(cacheFile());
 
-    // ✨ ISSUE #3: Iniciar vigilancia de dependencias en modo watch
+    // Iniciar vigilancia de dependencias en modo watch
     if (
         env.WATCH_MODE === 'true' ||
         argv.includes('--watch') ||
@@ -1066,7 +870,7 @@ export async function recompileOtherModeOutputs(): Promise<number> {
     return files.length;
 }
 
-// 🎯 Funciones del Sistema Unificado de Manejo de Errores
+// Funciones del Sistema Unificado de Manejo de Errores
 
 /**
  * Registra un error de compilación en el sistema unificado
@@ -1262,17 +1066,16 @@ async function displayCompilationSummary(
         return;
     }
 
-    // 🎨 Header moderno del resumen
     const summaryLine = '━'.repeat(40);
     logger.info('');
     logger.info(chalkLib.bold.cyan('📊 Resumen de Compilación'));
-    logger.info(chalkLib.gray(summaryLine)); // ⏱️ Tiempo total con formato elegante
+    logger.info(chalkLib.gray(summaryLine));
     if (totalTime) {
         logger.info(
             chalkLib.bold(`⏱️  Tiempo Total: ${chalkLib.green(totalTime)}`),
         );
         logger.info('');
-    } // 🔧 Estadísticas por etapa con mejor formato
+    }
     if (compilationResults.length > 0) {
         logger.info(chalkLib.bold.blue('🔧 Estadísticas por Etapa:'));
 
@@ -1365,7 +1168,7 @@ async function displayCompilationSummary(
             }
 
             fileIndex++;
-        } // 📊 Mostrar totales finales con diseño moderno
+        }
         const totalErrors = compilationErrors.filter(
             e => e.severity === 'error',
         ).length;
@@ -1708,122 +1511,6 @@ async function displayModernLinterError(
 }
 
 /**
- * Muestra un solo error del linter con formato visual mejorado
- * @deprecated Use displayModernLinterError instead
- */
-async function _displaySingleLinterError(
-    error: any,
-    filePath: string,
-): Promise<void> {
-    const chalkLib = await loadChalk();
-    const fs = await import('node:fs/promises');
-
-    const icon = error.severity === 'error' ? '×' : '⚠';
-    const ruleInfo = error.help || '';
-    const line = error.line || 'N/A';
-    const column = error.column || 10; // Columna por defecto si no está disponible
-
-    // Línea principal del error
-    const mainErrorLine = `${chalkLib.red(icon)} ${chalkLib.cyan(`${error.from}(${ruleInfo.replace(/^Regla \w+: /, '')})`)}: ${error.message}`;
-    logger.info(mainErrorLine);
-
-    // Intentar leer el contenido del archivo para mostrar contexto
-    try {
-        const absolutePath = path.resolve(filePath);
-        const fileContent = await fs.readFile(absolutePath, 'utf-8');
-        const lines = fileContent.split('\n');
-        const lineNum = parseInt(line.toString()) - 1; // Convertir a índice 0-based
-
-        if (lineNum >= 0 && lineNum < lines.length) {
-            // Mostrar ubicación
-            logger.info(chalkLib.blue(`    ╭─[${filePath}:${line}:${column}]`));
-
-            // Mostrar líneas de contexto
-            const startLine = Math.max(0, lineNum - 1);
-            const endLine = Math.min(lines.length - 1, lineNum + 1);
-
-            for (let i = startLine; i <= endLine; i++) {
-                const currentLineNum = i + 1;
-                const currentLine = lines[i] || '';
-                const prefix = currentLineNum.toString().padStart(2, ' ');
-
-                if (i === lineNum) {
-                    // Línea con el error
-                    logger.info(chalkLib.blue(` ${prefix} │ `) + currentLine);
-
-                    // Mostrar el indicador de error
-                    const indent = ' '.repeat(prefix.length + 3); // Espacios para alinear
-                    const pointer =
-                        ' '.repeat(Math.max(0, (column || 1) - 1)) +
-                        chalkLib.red('───────┬──────');
-                    logger.info(chalkLib.blue(indent + '·') + pointer);
-
-                    // Mensaje de ubicación específica
-                    const messageIndent = ' '.repeat(
-                        Math.max(0, (column || 1) + 6),
-                    );
-                    logger.info(
-                        chalkLib.blue(indent + '·') +
-                            messageIndent +
-                            chalkLib.red('╰── ') +
-                            chalkLib.gray(getErrorLocationMessage(error)),
-                    );
-                } else {
-                    // Líneas de contexto
-                    logger.info(
-                        chalkLib.blue(` ${prefix} │ `) +
-                            chalkLib.gray(currentLine),
-                    );
-                }
-            }
-
-            logger.info(chalkLib.blue('    ╰────'));
-        }
-    } catch {
-        // Si no se puede leer el archivo, mostrar formato simplificado
-        logger.info(chalkLib.blue(`    ╭─[${filePath}:${line}:${column}]`));
-        logger.info(
-            chalkLib.blue('    │ ') +
-                chalkLib.gray('(No se pudo leer el contenido del archivo)'),
-        );
-        logger.info(chalkLib.blue('    ╰────'));
-    }
-
-    // Mostrar ayuda si está disponible
-    if (error.help) {
-        const helpMessage = error.help.replace(/^Regla \w+: /, '');
-        logger.info(chalkLib.blue('  help: ') + chalkLib.yellow(helpMessage));
-    }
-
-    logger.info(''); // Espacio entre errores
-}
-
-/**
- * Genera un mensaje descriptivo para la ubicación específica del error
- */
-function getErrorLocationMessage(error: any): string {
-    if (error.message.includes('declared but never used')) {
-        const match = error.message.match(/'([^']+)'/);
-        if (match) {
-            return `'${match[1]}' is declared here`;
-        }
-    }
-
-    if (error.message.includes('Unexpected var')) {
-        return 'var declaration found here';
-    }
-
-    if (error.message.includes('never reassigned')) {
-        const match = error.message.match(/'([^']+)'/);
-        if (match) {
-            return `'${match[1]}' is assigned here`;
-        }
-    }
-
-    return 'error location';
-}
-
-/**
  * Obtiene el color apropiado para cada etapa de compilación
  */
 async function getStageColor(stage: string): Promise<(text: string) => string> {
@@ -2114,10 +1801,6 @@ async function compileWithPipeline(
     await writeFile(outPath, pipelineCode, 'utf-8');
     recordOutput(outPath);
 
-    if (result.dependencies.length > 0) {
-        smartCache.registerDependencies(inPath, result.dependencies);
-    }
-
     // JSON, CSS e imágenes se copian solo si algún módulo los importa: un
     // src/credenciales.json o src/notas.txt sin importar no llega al webroot
     const { isStaticAsset, emitStaticAsset } = await import('./static-assets');
@@ -2152,7 +1835,6 @@ export async function initCompile(
     mode: CompilationMode = 'individual',
 ) {
     try {
-        // 🚀 Sistema de Carga Inteligente de Módulos
         const moduleManager = OptimizedModuleManager.getInstance();
         const fileExtension = path.extname(ruta);
         const fileExtensions = new Set([fileExtension]);
@@ -2209,7 +1891,7 @@ export async function initCompile(
             return { success: true, output: outFile, action: 'extension' };
         }
 
-        // 🚀 Verificar cache antes de compilar (especialmente importante en modo watch)
+        // Verificar cache antes de compilar (especialmente importante en modo watch)
         if (mode === 'watch' || mode === 'individual') {
             if (await shouldSkipFile(file)) {
                 if (env.VERBOSE === 'true') {
@@ -2234,7 +1916,7 @@ export async function initCompile(
             throw new Error(result.error);
         }
 
-        // 🚀 Actualizar cache después de compilación exitosa (especialmente en modo watch)
+        // Actualizar cache después de compilación exitosa (especialmente en modo watch)
         if (mode === 'watch' || mode === 'individual') {
             await smartCache.set(file, outFile);
         }
@@ -2346,7 +2028,6 @@ class ProgressManager {
         this.interceptConsole();
         if (!this.fancy) return;
 
-        // 🎨 Header moderno de inicio de compilación
         const headerLine = '━'.repeat(48);
         process.stdout.write('\n\x1b[96m' + headerLine + '\x1b[0m\n');
         process.stdout.write(
@@ -2386,7 +2067,7 @@ class ProgressManager {
             process.stdout.write('\n\x1b[96m' + '▔'.repeat(50) + '\x1b[0m\n');
         }
 
-        // 🎨 Barra de progreso con colores dinámicos
+        // Barra de progreso con colores dinámicos
         const stage = this.getStageFromText(progressText);
         const { bgColor, textColor, icon } = this.getProgressColors(stage);
         const progressBar = '█'.repeat(3);
@@ -2431,7 +2112,6 @@ class ProgressManager {
             const finalProgress = `\x1b[42m\x1b[30m ${finalProgressBar} ✅ PROCESO COMPLETADO 100% ${finalProgressBar} \x1b[0m`;
             process.stdout.write(finalProgress + '\n');
 
-            // 🎨 Footer moderno de finalización
             const footerLine = '━'.repeat(48);
             process.stdout.write('\x1b[92m' + footerLine + '\x1b[0m\n');
             process.stdout.write(
@@ -2457,7 +2137,7 @@ class ProgressManager {
     }
 
     /**
-     * 🎨 Determina la etapa del progreso basándose en el texto
+     * Determina la etapa del progreso basándose en el texto
      */
     private getStageFromText(text: string): string {
         if (text.includes('Iniciando') || text.includes('Starting'))
@@ -2481,7 +2161,7 @@ class ProgressManager {
     }
 
     /**
-     * 🌈 Obtiene colores dinámicos para cada etapa
+     * Obtiene colores dinámicos para cada etapa
      */
     private getProgressColors(stage: string): {
         bgColor: string;
@@ -2783,7 +2463,7 @@ async function compileWithConcurrencyLimit(
         results.push(promise);
         executing.push(promise);
 
-        // ✅ FIX: Esperar correctamente a que termine alguna promesa antes de continuar
+        // Esperar correctamente a que termine alguna promesa antes de continuar
         if (executing.length >= maxConcurrency) {
             // Esperar a que termine cualquier promesa
             const completedPromise = await Promise.race(executing);
@@ -2995,7 +2675,7 @@ export async function initCompileAll(): Promise<boolean> {
 }
 
 /**
- * 🎨 Obtiene icono apropiado para cada etapa
+ * Obtiene icono apropiado para cada etapa
  */
 function getStageIcon(stage: string): string {
     const icons: Record<string, string> = {
@@ -3028,7 +2708,7 @@ function createProgressBarWithPercentage(
 }
 
 // Función wrapper para compatibilidad con tests
-// ✨ FIX #5: Con timeout de 60 segundos para compilación individual
+// Con timeout de 60 segundos para compilación individual
 export async function compileFile(filePath: string) {
     return await withTimeout(
         initCompile(filePath, true, 'individual'),
