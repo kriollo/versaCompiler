@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+    closeTypeScriptApi,
     invalidateConfigCache,
     preCompileTS,
 } from '../src/compiler/typescript-manager';
@@ -17,6 +18,7 @@ describe('regresiones HMR 3.0.x', () => {
     afterEach(() => {
         process.chdir(originalCwd);
         invalidateConfigCache();
+        closeTypeScriptApi(); // en Windows el proceso de TypeScript bloquea la carpeta (EBUSY)
         if (dir)
             rmSync(dir, {
                 recursive: true,

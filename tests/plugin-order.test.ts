@@ -10,6 +10,8 @@ import path from 'node:path';
 
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
+import { resetProjectTypeChecker } from '../src/compiler/project-type-checker';
+import { closeTypeScriptApi } from '../src/compiler/typescript-manager';
 import { build } from '../src/index';
 
 // enforce: 'pre' corre antes de los plugins core y ve el TypeScript original;
@@ -54,8 +56,11 @@ beforeAll(() => {
     process.chdir(dir);
 });
 
-afterAll(() => {
+afterAll(async () => {
     process.chdir(originalCwd);
+    // En Windows los procesos de TypeScript bloquean la carpeta (EBUSY al borrarla)
+    closeTypeScriptApi();
+    await resetProjectTypeChecker();
     rmSync(dir, {
         recursive: true,
         force: true,

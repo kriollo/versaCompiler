@@ -46,6 +46,16 @@ let tsApi: API | undefined;
 // lee disco. Con cwd en el proyecto, en Windows el proceso Go deja la carpeta bloqueada (EBUSY al borrarla).
 const getTsApi = (): API => (tsApi ??= new API({ cwd: os.tmpdir() }));
 
+/** Cierra el proceso Go compartido (API programática, tests); el próximo uso abre otro. */
+export const closeTypeScriptApi = (): void => {
+    try {
+        tsApi?.close();
+    } catch {
+        // ya había terminado
+    }
+    tsApi = undefined;
+};
+
 /**
  * Equivalente a findConfigFile de TS 6 (TS 7 ya no lo expone): sube directorios
  * desde `fromDir` buscando tsconfig.json.

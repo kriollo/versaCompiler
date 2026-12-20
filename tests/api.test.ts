@@ -10,6 +10,8 @@ import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { resetProjectTypeChecker } from '../src/compiler/project-type-checker';
+import { closeTypeScriptApi } from '../src/compiler/typescript-manager';
 import { build, compile } from '../src/index';
 
 // API programática sobre un proyecto temporal (cada archivo de test corre en
@@ -36,8 +38,11 @@ describe('API programática (build / compile)', () => {
         process.chdir(dir);
     });
 
-    afterAll(() => {
+    afterAll(async () => {
         process.chdir(originalCwd);
+        // En Windows los procesos de TypeScript bloquean la carpeta (EBUSY al borrarla)
+        closeTypeScriptApi();
+        await resetProjectTypeChecker();
         rmSync(dir, {
             recursive: true,
             force: true,
