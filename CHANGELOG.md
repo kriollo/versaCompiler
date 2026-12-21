@@ -5,6 +5,13 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### 🐛 Correcciones
+
+- **`--linter` con `-t` ya no se queda colgado en Windows**: si otro proceso hereda los pipes del binario, `close` no llegaba nunca aunque el binario hubiera terminado. Ahora, tras `exit`, se lee la salida pendiente y se cierran los pipes.
+- **Tailwind y el linter ya no se caen en macOS si el binario no es ejecutable** (`spawn ENOEXEC`): el error del arranque del proceso se devuelve como resultado (`exitCode` 1 y el mensaje en `stderr`), igual que en Linux, en vez de romper la compilación.
+
 ## [3.3.2] - 2026-12-21
 
 ### ⚡ Rendimiento

@@ -63,6 +63,12 @@ describe('runBin (reemplazo de execa)', () => {
         ).not.toContain(bin);
     });
 
+    it('no rechaza si el spawn falla en el acto (ENOEXEC en macOS, ruta inválida)', async () => {
+        const r = await runBin('ruta\0invalida', []);
+        expect(r.exitCode).toBe(1);
+        expect(r.stderr).not.toBe('');
+    });
+
     it('binario inexistente: exitCode 1 y el error en stderr', async () => {
         const r = await runBin(join(dir, 'no-existe'), []);
         expect(r.exitCode).toBe(1);

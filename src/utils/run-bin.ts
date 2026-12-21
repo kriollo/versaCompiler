@@ -103,27 +103,40 @@ export function runBin(command: string, args: string[]): Promise<RunBinResult> {
         ? [process.execPath, [bin, ...args]]
         : [bin, args];
     return new Promise(resolve => {
-        const child = execFile(
-            file,
-            argv,
-            {
-                encoding: 'utf8',
-                maxBuffer: 256 * 1024 * 1024,
-                windowsHide: true,
-            },
-            (error, stdout, stderr) => {
-                const code = (error as any)?.code;
-                resolve({
-                    stdout: stdout.replace(/\r?\n$/, ''),
-                    stderr:
-                        stderr.replace(/\r?\n$/, '') ||
-                        (error && typeof code !== 'number'
-                            ? error.message
-                            : ''),
-                    exitCode: error ? (typeof code === 'number' ? code : 1) : 0,
-                });
-            },
-        );
-        closePipesAfterExit(child);
+        try {
+            const child = execFile(
+                file,
+                argv,
+                {
+                    encoding: 'utf8',
+                    maxBuffer: 256 * 1024 * 1024,
+                    windowsHide: true,
+                },
+                (error, stdout, stderr) => {
+                    const code = (error as any)?.code;
+                    resolve({
+                        stdout: stdout.replace(/\r?\n$/, ''),
+                        stderr:
+                            stderr.replace(/\r?\n$/, '') ||
+                            (error && typeof code !== 'number'
+                                ? error.message
+                                : ''),
+                        exitCode: error
+                            ? typeof code === 'number'
+                                ? code
+                                : 1
+                            : 0,
+                    });
+                },
+            );
+            closePipesAfterExit(child);
+        } catch (error) {
+            // spawn puede fallar en el acto (ENOEXEC en macOS, argumentos inválidos): mismo contrato
+            resolve({
+                stdout: '',
+                stderr: (error as Error).message,
+                exitCode: 1,
+            });
+        }
     });
 }
