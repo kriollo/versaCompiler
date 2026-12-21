@@ -55,13 +55,16 @@ describe('resolveBareFrom - dependencias transitivas con pnpm', () => {
                 'dist/router.js': "import { d } from 'diag';",
             },
         );
+        // junction, como pnpm en Windows: sin administrador ni Modo de desarrollador (EPERM)
         symlinkSync(
             '../../diag@2/node_modules/diag',
             path.join(store, 'router@1/node_modules/diag'),
+            'junction',
         );
         symlinkSync(
             '.pnpm/router@1/node_modules/router',
             path.join(dir, 'node_modules/router'),
+            'junction',
         );
     });
 

@@ -165,9 +165,11 @@ describe('project-type-checker (-t como vue-tsc)', () => {
         mkdirSync(cacheModules, { recursive: true });
         // Un symlink roto hace fallar realpathSync; antes se saltaba el
         // unlink y symlinkSync lanzaba EEXIST.
+        // junction: en Windows no pide administrador ni Modo de desarrollador (como la caché real)
         symlinkSync(
             path.join(dir, 'no-existe'),
             path.join(cacheModules, 'typescript'),
+            'junction',
         );
         expect(await codes('src/ConModel.vue')).toEqual([]);
         expect(realpathSync(path.join(cacheModules, 'typescript'))).toMatch(
