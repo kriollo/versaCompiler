@@ -1,4 +1,10 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +12,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { getPort } from '../src/servicios/browserSync';
-import { runBin } from '../src/utils/run-bin';
+import { resolveCmdShim, runBin } from '../src/utils/run-bin';
 
 const dir = mkdtempSync(join(tmpdir(), 'versa-runbin-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -43,6 +49,44 @@ describe('runBin (reemplazo de execa)', () => {
         const r = await runBin(join(dir, 'no-existe'), []);
         expect(r.exitCode).toBe(1);
         expect(r.stderr).toMatch(/ENOENT/);
+    });
+});
+
+describe('shims .cmd de node_modules/.bin (Windows)', () => {
+    const binDir = join(dir, 'node_modules', '.bin');
+    const cli = join(dir, 'node_modules', '@x', 'cli', 'index.mjs');
+    mkdirSync(binDir, { recursive: true });
+    mkdirSync(join(cli, '..'), { recursive: true });
+    writeFileSync(cli, 'console.log(process.argv.slice(2).join("|"));\n');
+    const shims = {
+        pnpm: '@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\..\\@x\\cli\\index.mjs" %*\r\n) ELSE (\r\n  node  "%~dp0\\..\\@x\\cli\\index.mjs" %*\r\n)\r\n',
+        npm: '"%_prog%"  "%dp0%\\..\\@x\\cli\\index.mjs" %*\r\n',
+    };
+
+    for (const [manager, content] of Object.entries(shims)) {
+        const bin = join(binDir, `tool-${manager}`);
+        writeFileSync(bin, '#!/bin/sh\nexec node "$basedir/x" "$@"\n');
+        writeFileSync(`${bin}.cmd`, content);
+
+        it(`${manager}: resuelve el archivo al que apunta el shim`, () => {
+            expect(resolveCmdShim(bin)).toBe(cli);
+            expect(resolveCmdShim(`${bin}.cmd`)).toBe(cli);
+        });
+
+        it.runIf(process.platform === 'win32')(
+            `${manager}: runBin ejecuta el shim sin ENOENT`,
+            async () => {
+                expect(await runBin(bin, ['a b', '--x'])).toEqual({
+                    stdout: 'a b|--x',
+                    stderr: '',
+                    exitCode: 0,
+                });
+            },
+        );
+    }
+
+    it('sin shim devuelve la ruta sin cambios', () => {
+        expect(resolveCmdShim(join(dir, 'nada'))).toBe(join(dir, 'nada'));
     });
 });
 
