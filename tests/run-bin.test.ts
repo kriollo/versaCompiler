@@ -70,6 +70,24 @@ describe('runBin (reemplazo de execa)', () => {
     });
 });
 
+describe('pipes heredados por otro proceso', () => {
+    it('resuelve con la salida completa al terminar el binario, sin esperar al proceso que los retiene', async () => {
+        const bin = join(dir, 'hereda.mjs');
+        writeFileSync(
+            bin,
+            `import { spawn } from 'node:child_process';
+spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: 'inherit', detached: true }).unref();
+process.stdout.write('x'.repeat(1_000_000), () => process.exit(3));
+`,
+        );
+        const start = Date.now();
+        const result = await runBin(bin, []);
+        expect(Date.now() - start).toBeLessThan(6000);
+        expect(result.stdout).toHaveLength(1_000_000);
+        expect(result.exitCode).toBe(3);
+    }, 15_000);
+});
+
 describe('shims .cmd de node_modules/.bin (Windows)', () => {
     const binDir = join(dir, 'node_modules', '.bin');
     const cli = join(dir, 'node_modules', '@x', 'cli', 'index.mjs');

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import {
     closeSync,
     existsSync,
@@ -60,6 +60,36 @@ export function resolveCmdShim(bin: string): string {
 }
 
 /**
+ * `execFile` responde en `close`, que espera a que nadie tenga abiertos los pipes. En Windows, un proceso lanzado a la
+ * vez desde otro hilo (el TypeScript de `-t`) puede heredarlos y `close` no llega nunca aunque el binario haya
+ * terminado. Tras `exit` se leen los datos pendientes y, cuando deja de llegar salida, se cierran los pipes.
+ */
+function closePipesAfterExit(child: ChildProcess): void {
+    const pipes = [child.stdout, child.stderr];
+    let received = 0;
+    for (const pipe of pipes) {
+        pipe?.on('data', () => {
+            received++;
+        });
+    }
+    child.once('exit', () => {
+        let seen = received;
+        const timer = setInterval(() => {
+            // setImmediate: deja que el event loop lea los pipes antes de decidir que no queda nada
+            setImmediate(() => {
+                if (received !== seen) {
+                    seen = received;
+                    return;
+                }
+                clearInterval(timer);
+                for (const pipe of pipes) pipe?.destroy();
+            });
+        }, 50);
+        child.once('close', () => clearInterval(timer));
+    });
+}
+
+/**
  * Ejecuta un binario y resuelve siempre (no rechaza por código de salida distinto de 0).
  * Los scripts de Node se lanzan con el mismo `node` que corre el compilador.
  */
@@ -73,7 +103,7 @@ export function runBin(command: string, args: string[]): Promise<RunBinResult> {
         ? [process.execPath, [bin, ...args]]
         : [bin, args];
     return new Promise(resolve => {
-        execFile(
+        const child = execFile(
             file,
             argv,
             {
@@ -94,5 +124,6 @@ export function runBin(command: string, args: string[]): Promise<RunBinResult> {
                 });
             },
         );
+        closePipesAfterExit(child);
     });
 }
