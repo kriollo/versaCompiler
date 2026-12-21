@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.3.1] - 2026-12-21
+
+### 🐛 Correcciones
+
+- **Tailwind y el linter vuelven a funcionar en Windows** con rutas de `node_modules/.bin` (`spawn ./node_modules/.bin/tailwindcss ENOENT`, regresión de 3.3.0 al quitar `execa`). Se lee el shim `.cmd` de npm o pnpm y se ejecuta directo el archivo al que apunta, sin pasar por `cmd.exe`.
+
 ## [3.3.0] - 2026-12-20
 
 Modo Vapor de Vue 3.6, compilación incremental que de verdad acierta y salida de producción más limpia. Los proyectos en Vue 3.5 siguen funcionando igual: cada `.vue` se compila con el Vue del propio proyecto.
