@@ -1,5 +1,6 @@
 import {
     chmodSync,
+    readFileSync,
     mkdirSync,
     mkdtempSync,
     rmSync,
@@ -9,7 +10,13 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+// Espía readFileSync para comprobar que runBin no carga binarios enteros en memoria.
+vi.mock('node:fs', async importOriginal => {
+    const fs = await importOriginal<typeof import('node:fs')>();
+    return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 import { getPort } from '../src/servicios/browserSync';
 import { resolveCmdShim, runBin } from '../src/utils/run-bin';
@@ -43,6 +50,17 @@ describe('runBin (reemplazo de execa)', () => {
             stderr: 'malo',
             exitCode: 3,
         });
+    });
+
+    it('no lee el binario entero para detectar el shebang (binarios nativos grandes)', async () => {
+        const bin = join(dir, 'nativo');
+        writeFileSync(bin, Buffer.alloc(1024 * 1024));
+        chmodSync(bin, 0o755);
+        vi.mocked(readFileSync).mockClear();
+        await runBin(bin, []);
+        expect(
+            vi.mocked(readFileSync).mock.calls.map(([f]) => f),
+        ).not.toContain(bin);
     });
 
     it('binario inexistente: exitCode 1 y el error en stderr', async () => {

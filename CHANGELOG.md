@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### ⚡ Rendimiento
+
+- **Tailwind y el linter ya no leen el binario entero en cada ejecución.** Para saber si era un script de Node se cargaba el archivo completo; con un binario nativo grande (Tailwind standalone, ~100 MB) eran ~140 ms extra por llamada, también en Linux. Ahora se leen solo los primeros 100 bytes (4 ms), y en Windows una sola vez.
+
 ## [3.3.1] - 2026-12-21
 
 ### 🐛 Correcciones

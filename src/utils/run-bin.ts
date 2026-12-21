@@ -1,5 +1,11 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import {
+    closeSync,
+    existsSync,
+    openSync,
+    readFileSync,
+    readSync,
+} from 'node:fs';
 import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
 
 export interface RunBinResult {
@@ -8,11 +14,22 @@ export interface RunBinResult {
     exitCode: number;
 }
 
+/** Primeros bytes del archivo: un binario nativo puede pesar cientos de MB y no hay que leerlo entero. */
+function readHead(file: string, bytes = 100): string {
+    const fd = openSync(file, 'r');
+    try {
+        const buffer = Buffer.alloc(bytes);
+        return buffer.toString('utf-8', 0, readSync(fd, buffer, 0, bytes, 0));
+    } finally {
+        closeSync(fd);
+    }
+}
+
 /** ¿Es un script de Node (`.js/.mjs/.cjs` o shebang `node`)? En Windows no se puede ejecutar directo. */
 function isNodeScript(bin: string): boolean {
     if (/\.[cm]?js$/i.test(bin)) return true;
     try {
-        return /^#!.*\bnode\b/.test(readFileSync(bin, 'utf-8').slice(0, 100));
+        return /^#!.*\bnode\b/.test(readHead(bin));
     } catch {
         return false;
     }
@@ -47,11 +64,12 @@ export function resolveCmdShim(bin: string): string {
  * Los scripts de Node se lanzan con el mismo `node` que corre el compilador.
  */
 export function runBin(command: string, args: string[]): Promise<RunBinResult> {
+    const commandIsNode = isNodeScript(command);
     const bin =
-        process.platform === 'win32' && !isNodeScript(command)
+        process.platform === 'win32' && !commandIsNode
             ? resolveCmdShim(command)
             : command;
-    const [file, argv] = isNodeScript(bin)
+    const [file, argv] = (bin === command ? commandIsNode : isNodeScript(bin))
         ? [process.execPath, [bin, ...args]]
         : [bin, args];
     return new Promise(resolve => {
