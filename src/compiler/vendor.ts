@@ -324,12 +324,28 @@ export async function avisarSiCommonJS(webPath: string): Promise<void> {
  * archivo importado (vendor si también lo necesita, /node_modules si no). Así cada archivo tiene una sola URL y no
  * se cargan dos copias del mismo módulo (Vue sigue en /node_modules, igual que en el resto del código de desarrollo).
  */
-export async function devModuleUrl(
+export function devModuleUrl(
     webPath: string,
     resolveBare: BareResolver,
 ): Promise<string> {
     if (!webPath.startsWith(NODE_MODULES_PREFIX) || env.VENDOR === 'false')
-        return webPath;
+        return Promise.resolve(webPath);
+    // Los archivos se compilan en paralelo: sin la cola, uno leía el «no» provisional de needsDevCopy (o la URL de
+    // una copia a medio escribir) mientras otro analizaba el mismo paquete, y quedaban imports a /node_modules
+    // mezclados con imports a vendor-dev (dos copias del paquete) y errores de «no existe el archivo importado».
+    const turno = devCola.then(() => devModuleUrlEnCola(webPath, resolveBare));
+    devCola = turno.catch(() => {});
+    return turno;
+}
+
+/** Cola de devModuleUrl: los análisis y copias de vendor-dev van de a uno (son pocos y quedan memorizados). */
+let devCola: Promise<unknown> = Promise.resolve();
+
+async function devModuleUrlEnCola(
+    webPath: string,
+    resolveBare: BareResolver,
+): Promise<string> {
+    if (!webPath.startsWith(NODE_MODULES_PREFIX)) return webPath;
     if (!(await needsDevCopy(webPath, resolveBare))) return webPath;
     const vendorUrl = devVendorUrl(webPath);
     const rel = webPath.slice(NODE_MODULES_PREFIX.length).split(/[?#]/)[0]!;
@@ -380,7 +396,9 @@ async function escribirDev(
         replacements.push({
             start: request.start,
             end: request.end,
-            value: JSON.stringify(await devModuleUrl(target, resolveBare)),
+            value: JSON.stringify(
+                await devModuleUrlEnCola(target, resolveBare),
+            ),
         });
     }
     try {

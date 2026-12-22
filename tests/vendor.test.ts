@@ -351,6 +351,31 @@ describe('vendor - desarrollo: solo a vendor lo que importa paquetes por nombre'
         );
     });
 
+    it('compilando en paralelo, todos los imports de un paquete van a la misma copia y ya escrita', async () => {
+        const url = '/node_modules/vue-router/dist/vue-router.esm-browser.js';
+        const destino = path.join(
+            dir,
+            'public',
+            'vendor-dev',
+            'vue-router',
+            'dist',
+            'vue-router.esm-browser.js',
+        );
+        const urls = await Promise.all(
+            Array.from({ length: 8 }, async () => {
+                const resultado = await devModuleUrl(url, resolver);
+                // quien recibe la URL de vendor-dev puede importarla: el archivo ya existe
+                expect(existsSync(destino)).toBe(true);
+                return resultado;
+            }),
+        );
+        expect(new Set(urls)).toEqual(
+            new Set([
+                '/public/vendor-dev/vue-router/dist/vue-router.esm-browser.js',
+            ]),
+        );
+    });
+
     it('imports circulares no se cuelgan', async () => {
         archivo('ciclo/a.js', 'import "ciclo/b";\nexport const a = 1;\n');
         archivo('ciclo/b.js', 'import "ciclo/a";\nexport const b = 1;\n');
