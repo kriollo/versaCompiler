@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.3.4] - 2026-12-22
+
+### 🐛 Correcciones
+
+- **Los paquetes de `node_modules` ya no se resuelven a dos rutas distintas en desarrollo.** Al compilar varios archivos en paralelo, algunos imports de un mismo paquete (p. ej. `vue-router`) quedaban en `/node_modules/...` y otros en `/public/vendor-dev/...`: se cargaban dos copias, y sin importmap la de `node_modules` fallaba al pedir `"vue"`. La primera compilación con `public/` vacío además avisaba «no existe el archivo importado» porque la URL se devolvía antes de escribir la copia. Ahora cada import espera a que su copia en `vendor-dev` esté escrita.
+
 ## [3.3.3] - 2026-12-21
 
 ### 🐛 Correcciones
