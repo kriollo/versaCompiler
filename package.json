@@ -74,9 +74,9 @@
         "browser-sync": "^3.0.4",
         "chalk": "6.0.1",
         "chokidar": "^6.0.1",
-        "minimatch": "^11.0.13",
-        "oxc-minify": "^0.163.0",
-        "oxc-parser": "^0.163.0",
+        "minimatch": "^11.0.21",
+        "oxc-minify": "^0.164.0",
+        "oxc-parser": "^0.164.0",
         "typescript": "7.1.2",
         "yargs": "^18.2.1"
     },
@@ -89,7 +89,7 @@
         }
     },
     "devDependencies": {
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@tailwindcss/cli": "^4.3.5",
         "@types/browser-sync": "^2.29.1",
         "@types/jest": "^30.0.0",
@@ -101,16 +101,16 @@
         "@vue/test-utils": "^2.6.0",
         "@vueuse/core": "^15.1.0",
         "code-tag": "^1.2.0",
-        "oxfmt": "^0.83.0",
-        "oxlint": "^1.98.0",
+        "oxfmt": "^0.84.0",
+        "oxlint": "^1.99.0",
         "pinia": "^4.1.1",
-        "rimraf": "^6.1.5",
+        "rimraf": "^6.1.6",
         "sweetalert2": "^11.26.28",
         "tailwindcss": "^4.3.5",
         "tsx": "^4.23.16",
         "vitest": "^5.1.2",
         "vue": "3.6.0-rc.20",
-        "vue-router": "^5.7.2",
+        "vue-router": "^5.7.6",
         "zod": "^4.6.7"
     },
     "packageManager": "pnpm@12.30.1"
