@@ -41,7 +41,7 @@ minimumReleaseAgeExclude:
   - typescript@7.1.2
   - minimatch@11.0.21
 overrides:
-  'glob@>=9.0.0 <14.0.2': ^14.0.2
+  'glob@>=9.0.0 <15.0.14': ^15.0.14
   'minimatch@>=7.0.0 <11.0.1': ^11.0.1
-  # GHSA-37g9-w4hg-h9qr: ws vía browser-sync
-  ws: ^8.23.0
+  # GHSA-37g9-w4hg-h9qr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525: ws vía browser-sync
+  ws: ^8.23.4

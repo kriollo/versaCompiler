@@ -5,6 +5,17 @@ Todos los cambios notables de este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.4.0] - 2026-12-31
+
+### ⚠️ Cambios en la verificación de tipos
+
+- **`-t` ahora avisa cuando un campo con `v-model.number` puede quedar vacío.** `@vue/content-mapper` sube de 4.0.0-alpha.15 a 4.0.0-alpha.21, que tipa `v-model.number` como `number | ""`: Vue entrega `""` cuando el usuario vacía el campo. En un componente con `v-model.number` se usa el tipo que emite el componente (p. ej. `string | number | null`). Si el modelo es `number`, `number | null` o `string`, aparece un error TS2322 que antes no se mostraba. El JavaScript y el CSS compilados no cambian. Para corregirlo, incluye `""` en el tipo del modelo y trata ese caso antes de enviar o calcular.
+
+### 📦 Dependencias
+
+- `oxc-parser` y `oxc-minify` 0.165.1, `minimatch` 11.0.31 y las dependencias de desarrollo al día.
+- `ws` (vía `browser-sync`) queda en 8.23.4 o superior al desarrollar este repo: GHSA-8862-65x6-997w y GHSA-25qv-j4h4-x525.
+
 ## [3.3.4] - 2026-12-22
 
 ### 🐛 Correcciones

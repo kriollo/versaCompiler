@@ -98,6 +98,19 @@ describe('project-type-checker (-t como vue-tsc)', () => {
         expect(diags[0]!.line).toBe(5);
     });
 
+    it('v-model.number puede dejar "" en el modelo: number da TS2322 y number | "" no', async () => {
+        const vue = (tipo: string) =>
+            `<script setup lang="ts">\n    import { ref } from 'vue';\n    const n = ref<${tipo}>(1);\n</script>\n<template><input type="number" v-model.number="n" /></template>\n`;
+        write('src/NumeroEstricto.vue', vue('number'));
+        write('src/NumeroVacio.vue', vue("number | ''"));
+        const estricto = await codes('src/NumeroEstricto.vue');
+        expect(estricto?.length).toBeGreaterThan(0);
+        expect(new Set(estricto)).toEqual(new Set([2322]));
+        expect(await codes('src/NumeroVacio.vue')).toEqual([]);
+        rmSync(path.join(src, 'NumeroEstricto.vue'));
+        rmSync(path.join(src, 'NumeroVacio.vue'));
+    });
+
     it('un import a un .vue inexistente es TS2307 (ya no se filtra)', async () => {
         expect(await codes('src/usa.ts')).toEqual([2307]);
     });
